@@ -1,5 +1,12 @@
 export type ProductSaleType = 'peso' | 'unidade' | 'cesta';
 
+export interface ApproxUnitEstimate {
+  min: number;
+  max: number;
+  labelPlural: string;
+  extraNote?: string;
+}
+
 export interface ProductItem {
   id: string;
   name: string;
@@ -18,6 +25,7 @@ export interface ProductItem {
   descriptionItems?: string[];
   isWeighted?: boolean;
   approxUnitNote?: string;
+  approxUnitEstimate?: ApproxUnitEstimate;
 }
 
 export interface ProductCategory {
@@ -35,14 +43,27 @@ function formatBrl(cents: number): string {
   });
 }
 
+function formatGramsLabel(grams: number): string {
+  if (grams >= 1000 && grams % 1000 === 0) {
+    return `${grams / 1000}kg`;
+  }
+  return `${grams}g`;
+}
+
 function weightItem(
   id: string,
   name: string,
   category: string,
   incrementGrams: number,
   pricePerKgCents: number,
-  approxUnitNote?: string
+  approxUnitOrEstimate?: string | ApproxUnitEstimate
 ): ProductItem {
+  const isEstimate =
+    typeof approxUnitOrEstimate === 'object' && approxUnitOrEstimate !== null;
+  const approxUnitNote = isEstimate
+    ? `A cada ${formatGramsLabel(incrementGrams)}, aproximadamente ${approxUnitOrEstimate.min} a ${approxUnitOrEstimate.max} ${approxUnitOrEstimate.labelPlural}${approxUnitOrEstimate.extraNote ?? ''}.`
+    : approxUnitOrEstimate;
+
   return {
     id,
     name,
@@ -56,6 +77,7 @@ function weightItem(
     incrementStep: 1,
     isWeighted: true,
     ...(approxUnitNote ? { approxUnitNote } : {}),
+    ...(isEstimate ? { approxUnitEstimate: approxUnitOrEstimate } : {}),
   };
 }
 
@@ -65,7 +87,9 @@ function unitItem(
   category: string,
   unit: string,
   unitPriceCents: number,
-  weightGrams?: number
+  weightGrams?: number,
+  approxUnitNote?: string,
+  approxUnitEstimate?: ApproxUnitEstimate
 ): ProductItem {
   return {
     id,
@@ -78,6 +102,8 @@ function unitItem(
     unitPriceCents,
     weightGrams,
     incrementStep: 1,
+    ...(approxUnitNote ? { approxUnitNote } : {}),
+    ...(approxUnitEstimate ? { approxUnitEstimate } : {}),
   };
 }
 
@@ -143,60 +169,60 @@ export const PRODUCT_CATEGORIES: ProductCategory[] = [
     title: 'Frutas',
     badge: 'Frutas',
     items: [
-      weightItem('frutas-manga-tommy', 'Manga Tommy', 'Frutas', 500, 900, 'A cada 500g, aprox. 1 unidade média de Manga Tommy'),
-      unitItem('frutas-meia-melancia', '1/2 Melancia', 'Frutas', 'Unidade', 1200),
-      unitItem('frutas-melancia-inteira', 'Melancia inteira', 'Frutas', 'Unidade', 2300),
-      weightItem('frutas-tangerina', 'Tangerina', 'Frutas', 220, 1200, 'A cada 220g, aprox. 1 unidade de Tangerina'),
-      unitItem('frutas-abacaxi', 'Abacaxi', 'Frutas', 'Unidade', 1000),
-      unitItem('frutas-banana-prata-duzia', 'Banana Prata (dúzia)', 'Frutas', 'Unidade', 1200),
-      unitItem('frutas-banana-prata-meia-duzia', 'Banana Prata (1/2 dúzia)', 'Frutas', 'Unidade', 600),
-      weightItem('frutas-abacate', 'Abacate', 'Frutas', 500, 999, 'A cada 500g, aprox. 1 unidade média de Abacate'),
-      weightItem('frutas-maca', 'Maçã', 'Frutas', 150, 1500, 'A cada 150g, aprox. 1 unidade de Maçã'),
-      weightItem('frutas-uva-roxa-sem-semente', 'Uva Roxa sem semente', 'Frutas', 500, 1500, 'A cada 500g, aprox. 1 cacho médio de Uva roxa'),
-      weightItem('frutas-uva-verde-com-semente', 'Uva verde com semente', 'Frutas', 500, 1500, 'A cada 500g, aprox. 1 cacho médio de Uva verde'),
-      unitItem('frutas-coco-seco', 'Coco seco', 'Frutas', 'Unidade', 900),
-      weightItem('frutas-uva-verde-sem-semente', 'Uva verde sem semente', 'Frutas', 500, 2000, 'A cada 500g, aprox. 1 cacho médio de Uva verde'),
-      weightItem('frutas-uva-roxa-com-semente', 'Uva roxa com semente', 'Frutas', 500, 1500, 'A cada 500g, aprox. 1 cacho médio de Uva roxa'),
-      weightItem('frutas-maracuja', 'Maracujá', 'Frutas', 250, 1500, 'A cada 250g, aprox. 1 unidade de Maracujá'),
-      weightItem('frutas-pera-portuguesa', 'Pera portuguesa', 'Frutas', 200, 2890, 'A cada 200g, aprox. 1 unidade de Pera portuguesa'),
-      weightItem('frutas-kiwi', 'Kiwi', 'Frutas', 100, 4200, 'A cada 100g, aprox. 1 unidade de Kiwi'),
-      weightItem('frutas-ameixa-kg', 'Ameixa', 'Frutas', 500, 3800, 'A cada 500g, aprox. 5 a 6 unidades de Ameixa'),
-      weightItem('frutas-maca-verde', 'Maçã verde', 'Frutas', 150, 2300, 'A cada 150g, aprox. 1 unidade de Maçã verde'),
-      weightItem('frutas-pera-danju', 'Pera danju', 'Frutas', 200, 2890, 'A cada 200g, aprox. 1 unidade de Pera danju'),
-      unitItem('frutas-caju', 'Caju', 'Frutas', 'Bandeja', 1200),
-      unitItem('frutas-acerola', 'Acerola', 'Frutas', 'Pacote', 990),
-      unitItem('frutas-morango', 'Morango', 'Frutas', 'Cartela', 1500),
-      unitItem('frutas-mirtilo', 'Mirtilo', 'Frutas', 'Unidade', 1800),
-      unitItem('frutas-framboesa', 'Framboesa', 'Frutas', 'Unidade', 1800),
-      unitItem('frutas-amora', 'Amora', 'Frutas', 'Bandeja', 1800),
-      weightItem('frutas-laranja-pera', 'Laranja pera', 'Frutas', 220, 500, 'A cada 220g, aprox. 1 unidade de Laranja pera'),
-      weightItem('frutas-limao', 'Limão', 'Frutas', 100, 1500, 'A cada 100g, aprox. 1 unidade de Limão'),
-      weightItem('frutas-laranja-bahia', 'Laranja Bahia', 'Frutas', 220, 2500, 'A cada 220g, aprox. 1 unidade de Laranja Bahia'),
-      weightItem('frutas-limao-siciliano', 'Limão siciliano', 'Frutas', 100, 2799, 'A cada 100g, aprox. 1 unidade de Limão siciliano'),
-      unitItem('frutas-melao-comum', 'Melão comum', 'Frutas', 'Unidade', 800),
-      unitItem('frutas-melao-rei', 'Melão rei', 'Frutas', 'Unidade', 2500),
-      weightItem('frutas-tanja-pocan', 'Tangerina pocan', 'Frutas', 220, 1200, 'A cada 220g, aprox. 1 unidade de Tangerina pocan'),
-      weightItem('frutas-manga-rosa', 'Manga rosa', 'Frutas', 500, 900, 'A cada 500g, aprox. 1 unidade de Manga rosa'),
-      weightItem('frutas-manga-palmer', 'Manga Palmer', 'Frutas', 500, 900, 'A cada 500g, aprox. 1 unidade de Manga Palmer'),
-      unitItem('frutas-coco-verde', 'Coco verde', 'Frutas', 'Unidade', 400),
-      weightItem('frutas-manga-espadinha', 'Manga espadinha', 'Frutas', 500, 900, 'A cada 500g, aprox. 1 unidade de Manga espadinha'),
-      unitItem('frutas-banana-maca-duzia', 'Banana maçã (dúzia)', 'Frutas', 'Unidade', 1200),
-      unitItem('frutas-banana-maca-meia-duzia', 'Banana maçã (1/2 dúzia)', 'Frutas', 'Unidade', 600),
-      weightItem('frutas-laranja-lima', 'Laranja lima', 'Frutas', 220, 1800, 'A cada 220g, aprox. 1 unidade de Laranja lima'),
-      weightItem('frutas-limao-doce', 'Limão doce', 'Frutas', 100, 2000, 'A cada 100g, aprox. 1 unidade de Limão doce'),
-      weightItem('frutas-tanja-sem-semente', 'Tangerina sem semente', 'Frutas', 220, 2799, 'A cada 220g, aprox. 1 unidade de Tangerina sem semente'),
-      unitItem('frutas-ameixa-pote', 'Ameixa', 'Frutas', 'Pote', 1290),
-      unitItem('frutas-laranja-saco-grande', 'Laranja saco grande 20kg', 'Frutas', 'Unidade', 6000, 20000),
-      unitItem('frutas-laranja-saco-pequeno', 'Laranja saco pequeno 3kg', 'Frutas', 'Unidade', 1200, 3000),
-      weightItem('frutas-roma', 'Romã', 'Frutas', 500, 2990, 'A cada 500g, aprox. 1 a 2 unidades de Romã'),
-      unitItem('frutas-mamao-papaia', 'Mamão papaia', 'Frutas', 'Unidade', 800),
-      unitItem('frutas-mamao-formoso', 'Mamão formoso', 'Frutas', 'Unidade', 600),
-      weightItem('frutas-goiaba', 'Goiaba', 'Frutas', 200, 800, 'A cada 200g, aprox. 1 unidade de Goiaba'),
-      weightItem('frutas-pitaya', 'Pitaya', 'Frutas', 500, 3800, 'A cada 500g, aprox. 1 unidade grande de Pitaya'),
-      unitItem('frutas-melancia-baby', 'Melancia baby', 'Frutas', 'Unidade', 800),
-      unitItem('frutas-banana-da-terra-duzia', 'Banana da terra (dúzia)', 'Frutas', 'Unidade', 1500),
-      unitItem('frutas-banana-da-terra-meia-duzia', 'Banana da terra (1/2 dúzia)', 'Frutas', 'Unidade', 700),
-      unitItem('frutas-banana-casca-grossa-duzia', 'Banana casca grossa (dúzia)', 'Frutas', 'Unidade', 1000),
+      weightItem('frutas-manga-tommy', 'Manga Tommy', 'Frutas', 500, 900, { min: 1, max: 2, labelPlural: 'unidades médias' }),
+      unitItem('frutas-meia-melancia', '1/2 Melancia', 'Frutas', 'Unidade', 1200, undefined, 'Metade inteira de melancia (aprox. 3 a 4 kg).'),
+      unitItem('frutas-melancia-inteira', 'Melancia inteira', 'Frutas', 'Unidade', 2300, undefined, '1 melancia inteira (aprox. 6 a 8 kg).'),
+      weightItem('frutas-tangerina', 'Tangerina', 'Frutas', 500, 1200, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      unitItem('frutas-abacaxi', 'Abacaxi', 'Frutas', 'Unidade', 1000, undefined, '1 unidade inteira (aprox. 1,2 a 1,6 kg).'),
+      unitItem('frutas-banana-prata-duzia', 'Banana Prata (dúzia)', 'Frutas', 'Unidade', 1200, undefined, 'Dúzia com 12 unidades (a cada 500g, aproximadamente 3 a 4 unidades, dependendo do tamanho).'),
+      unitItem('frutas-banana-prata-meia-duzia', 'Banana Prata (1/2 dúzia)', 'Frutas', 'Unidade', 600, undefined, 'Meia dúzia com 6 unidades (a cada 500g, aproximadamente 3 a 4 unidades, dependendo do tamanho).'),
+      weightItem('frutas-abacate', 'Abacate', 'Frutas', 500, 999, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('frutas-maca', 'Maçã', 'Frutas', 500, 1500, { min: 3, max: 4, labelPlural: 'unidades médias' }),
+      weightItem('frutas-uva-roxa-sem-semente', 'Uva Roxa sem semente', 'Frutas', 500, 1500, { min: 45, max: 60, labelPlural: 'bagos', extraNote: ' (cerca de 1 a 2 cachos médios)' }),
+      weightItem('frutas-uva-verde-com-semente', 'Uva verde com semente', 'Frutas', 500, 1500, { min: 45, max: 60, labelPlural: 'bagos', extraNote: ' (cerca de 1 a 2 cachos médios)' }),
+      unitItem('frutas-coco-seco', 'Coco seco', 'Frutas', 'Unidade', 900, undefined, '1 unidade inteira (aprox. 500g a 700g).'),
+      weightItem('frutas-uva-verde-sem-semente', 'Uva verde sem semente', 'Frutas', 500, 2000, { min: 45, max: 60, labelPlural: 'bagos', extraNote: ' (cerca de 1 a 2 cachos médios)' }),
+      weightItem('frutas-uva-roxa-com-semente', 'Uva roxa com semente', 'Frutas', 500, 1500, { min: 45, max: 60, labelPlural: 'bagos', extraNote: ' (cerca de 1 a 2 cachos médios)' }),
+      weightItem('frutas-maracuja', 'Maracujá', 'Frutas', 500, 1500, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('frutas-pera-portuguesa', 'Pera portuguesa', 'Frutas', 500, 2890, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('frutas-kiwi', 'Kiwi', 'Frutas', 500, 4200, { min: 4, max: 5, labelPlural: 'unidades' }),
+      weightItem('frutas-ameixa-kg', 'Ameixa', 'Frutas', 500, 3800, { min: 5, max: 6, labelPlural: 'unidades' }),
+      weightItem('frutas-maca-verde', 'Maçã verde', 'Frutas', 500, 2300, { min: 3, max: 4, labelPlural: 'unidades médias' }),
+      weightItem('frutas-pera-danju', 'Pera danju', 'Frutas', 500, 2890, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      unitItem('frutas-caju', 'Caju', 'Frutas', 'Bandeja', 1200, undefined, 'Bandeja com aproximadamente 5 a 8 unidades.', { min: 5, max: 8, labelPlural: 'unidades' }),
+      unitItem('frutas-acerola', 'Acerola', 'Frutas', 'Pacote', 990, undefined, 'Pacote com aproximadamente 35 a 50 unidades pequenas.', { min: 35, max: 50, labelPlural: 'unidades pequenas' }),
+      unitItem('frutas-morango', 'Morango', 'Frutas', 'Cartela', 1500, undefined, 'Cartela com aproximadamente 12 a 18 unidades.', { min: 12, max: 18, labelPlural: 'unidades' }),
+      unitItem('frutas-mirtilo', 'Mirtilo', 'Frutas', 'Unidade', 1800, undefined, 'Embalagem com aproximadamente 50 a 70 unidades pequenas.', { min: 50, max: 70, labelPlural: 'unidades pequenas' }),
+      unitItem('frutas-framboesa', 'Framboesa', 'Frutas', 'Unidade', 1800, undefined, 'Embalagem com aproximadamente 25 a 35 unidades pequenas.', { min: 25, max: 35, labelPlural: 'unidades pequenas' }),
+      unitItem('frutas-amora', 'Amora', 'Frutas', 'Bandeja', 1800, undefined, 'Bandeja com aproximadamente 20 a 30 unidades pequenas.', { min: 20, max: 30, labelPlural: 'unidades pequenas' }),
+      weightItem('frutas-laranja-pera', 'Laranja pera', 'Frutas', 500, 500, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('frutas-limao', 'Limão', 'Frutas', 500, 1500, { min: 4, max: 5, labelPlural: 'unidades' }),
+      weightItem('frutas-laranja-bahia', 'Laranja Bahia', 'Frutas', 500, 2500, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('frutas-limao-siciliano', 'Limão siciliano', 'Frutas', 500, 2799, { min: 3, max: 4, labelPlural: 'unidades médias' }),
+      unitItem('frutas-melao-comum', 'Melão comum', 'Frutas', 'Unidade', 800, undefined, '1 unidade inteira (aprox. 1,2 a 1,8 kg).'),
+      unitItem('frutas-melao-rei', 'Melão rei', 'Frutas', 'Unidade', 2500, undefined, '1 unidade inteira (aprox. 2 a 2,5 kg).'),
+      weightItem('frutas-tanja-pocan', 'Tangerina pocan', 'Frutas', 500, 1200, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('frutas-manga-rosa', 'Manga rosa', 'Frutas', 500, 900, { min: 1, max: 2, labelPlural: 'unidades médias' }),
+      weightItem('frutas-manga-palmer', 'Manga Palmer', 'Frutas', 500, 900, { min: 1, max: 2, labelPlural: 'unidades médias' }),
+      unitItem('frutas-coco-verde', 'Coco verde', 'Frutas', 'Unidade', 400, undefined, '1 unidade inteira para água.'),
+      weightItem('frutas-manga-espadinha', 'Manga espadinha', 'Frutas', 500, 900, { min: 2, max: 3, labelPlural: 'unidades' }),
+      unitItem('frutas-banana-maca-duzia', 'Banana maçã (dúzia)', 'Frutas', 'Unidade', 1200, undefined, 'Dúzia com 12 unidades (a cada 500g, aproximadamente 4 a 5 unidades, dependendo do tamanho).'),
+      unitItem('frutas-banana-maca-meia-duzia', 'Banana maçã (1/2 dúzia)', 'Frutas', 'Unidade', 600, undefined, 'Meia dúzia com 6 unidades (a cada 500g, aproximadamente 4 a 5 unidades, dependendo do tamanho).'),
+      weightItem('frutas-laranja-lima', 'Laranja lima', 'Frutas', 500, 1800, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('frutas-limao-doce', 'Limão doce', 'Frutas', 500, 2000, { min: 4, max: 5, labelPlural: 'unidades' }),
+      weightItem('frutas-tanja-sem-semente', 'Tangerina sem semente', 'Frutas', 500, 2799, { min: 3, max: 4, labelPlural: 'unidades médias' }),
+      unitItem('frutas-ameixa-pote', 'Ameixa', 'Frutas', 'Pote', 1290, undefined, 'Pote fechado com aproximadamente 5 a 7 unidades.', { min: 5, max: 7, labelPlural: 'unidades' }),
+      unitItem('frutas-laranja-saco-grande', 'Laranja saco grande 20kg', 'Frutas', 'Unidade', 6000, 20000, 'Saco de 20kg com aproximadamente 90 a 110 unidades.', { min: 90, max: 110, labelPlural: 'unidades' }),
+      unitItem('frutas-laranja-saco-pequeno', 'Laranja saco pequeno 3kg', 'Frutas', 'Unidade', 1200, 3000, 'Saco de 3kg com aproximadamente 14 a 18 unidades.', { min: 14, max: 18, labelPlural: 'unidades' }),
+      weightItem('frutas-roma', 'Romã', 'Frutas', 500, 2990, { min: 1, max: 2, labelPlural: 'unidades médias' }),
+      unitItem('frutas-mamao-papaia', 'Mamão papaia', 'Frutas', 'Unidade', 800, undefined, '1 unidade inteira (aprox. 400g a 600g).'),
+      unitItem('frutas-mamao-formoso', 'Mamão formoso', 'Frutas', 'Unidade', 600, undefined, '1 unidade inteira (aprox. 1 a 1,5 kg).'),
+      weightItem('frutas-goiaba', 'Goiaba', 'Frutas', 500, 800, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('frutas-pitaya', 'Pitaya', 'Frutas', 500, 3800, { min: 1, max: 2, labelPlural: 'unidades', extraNote: ', dependendo do tamanho' }),
+      unitItem('frutas-melancia-baby', 'Melancia baby', 'Frutas', 'Unidade', 800, undefined, '1 unidade inteira (aprox. 1,5 a 2,5 kg).'),
+      unitItem('frutas-banana-da-terra-duzia', 'Banana da terra (dúzia)', 'Frutas', 'Unidade', 1500, undefined, 'Dúzia com 12 unidades (a cada 500g, aproximadamente 2 a 3 unidades, dependendo do tamanho).'),
+      unitItem('frutas-banana-da-terra-meia-duzia', 'Banana da terra (1/2 dúzia)', 'Frutas', 'Unidade', 700, undefined, 'Meia dúzia com 6 unidades (a cada 500g, aproximadamente 2 a 3 unidades, dependendo do tamanho).'),
+      unitItem('frutas-banana-casca-grossa-duzia', 'Banana casca grossa (dúzia)', 'Frutas', 'Unidade', 1000, undefined, 'Dúzia com 12 unidades (a cada 500g, aproximadamente 3 a 4 unidades, dependendo do tamanho).'),
     ],
   },
   {
@@ -204,36 +230,36 @@ export const PRODUCT_CATEGORIES: ProductCategory[] = [
     title: 'Verduras e Legumes',
     badge: 'Verduras',
     items: [
-      weightItem('verduras-tomate-longa-vida', 'Tomate longa vida', 'Verduras e Legumes', 150, 1490, 'A cada 150g, aprox. 1 unidade de Tomate longa vida'),
-      weightItem('verduras-tomate-caja', 'Tomate cajá', 'Verduras e Legumes', 150, 1490, 'A cada 150g, aprox. 1 unidade de Tomate cajá'),
-      unitItem('verduras-tomate-cereja-bandeja', 'Tomate cereja', 'Verduras e Legumes', 'Bandeja 300g', 990, 300),
-      unitItem('verduras-tomate-cereja-pote', 'Tomate cereja pote', 'Verduras e Legumes', 'Unidade', 990),
-      weightItem('verduras-cebola-branca', 'Cebola branca', 'Verduras e Legumes', 500, 990, 'A cada 500g, aprox. 3 unidades médias de Cebola branca'),
-      weightItem('verduras-cebola-roxa', 'Cebola roxa', 'Verduras e Legumes', 500, 1190, 'A cada 500g, aprox. 3 unidades médias de Cebola roxa'),
-      weightItem('verduras-cebola-medicinal', 'Cebola medicinal', 'Verduras e Legumes', 500, 3290, 'A cada 500g, aprox. 3 a 4 unidades de Cebola medicinal'),
-      weightItem('verduras-pepino', 'Pepino', 'Verduras e Legumes', 330, 600, 'A cada 330g, aprox. 1 unidade de Pepino'),
-      weightItem('verduras-chuchu', 'Chuchu', 'Verduras e Legumes', 500, 800, 'A cada 500g, aprox. 2 unidades de Chuchu'),
-      weightItem('verduras-cenoura', 'Cenoura', 'Verduras e Legumes', 200, 1100, 'A cada 200g, aprox. 1 unidade de Cenoura'),
-      weightItem('verduras-beterraba', 'Beterraba', 'Verduras e Legumes', 250, 1100, 'A cada 250g, aprox. 1 unidade de Beterraba'),
-      weightItem('verduras-batata-inglesa', 'Batata inglesa', 'Verduras e Legumes', 250, 1200, 'A cada 250g, aprox. 1 unidade grande (ou 2 médias) de Batata inglesa'),
-      weightItem('verduras-jerimum', 'Jerimum', 'Verduras e Legumes', 500, 990, 'A cada 500g, aprox. 1 pedaço médio de Jerimum'),
-      unitItem('verduras-abobora', 'Abóbora', 'Verduras e Legumes', 'Taiada 500g', 690, 500),
-      weightItem('verduras-abobrinha', 'Abobrinha', 'Verduras e Legumes', 500, 600, 'A cada 500g, aprox. 2 unidades médias de Abobrinha'),
-      weightItem('verduras-berinjela', 'Berinjela', 'Verduras e Legumes', 500, 600, 'A cada 500g, aprox. 2 unidades médias de Berinjela'),
-      unitItem('verduras-maxixe', 'Maxixe', 'Verduras e Legumes', 'Pacote com 5 unidades', 300),
-      unitItem('verduras-quiabo', 'Quiabo', 'Verduras e Legumes', 'Pacote com 5 unidades', 200),
-      unitItem('verduras-brocolis', 'Brócolis', 'Verduras e Legumes', 'Unidade', 1000),
-      unitItem('verduras-couve-flor', 'Couve-flor', 'Verduras e Legumes', 'Unidade', 1000),
-      weightItem('verduras-vagem', 'Vagem', 'Verduras e Legumes', 500, 1800, 'A cada 500g, aprox. 40 a 50 vagens'),
-      weightItem('verduras-gengibre', 'Gengibre', 'Verduras e Legumes', 200, 3500, 'A cada 200g, aprox. 1 raiz média de Gengibre'),
-      weightItem('verduras-batata-doce', 'Batata-doce', 'Verduras e Legumes', 500, 590, 'A cada 500g, aprox. 1 unidade de Batata-doce'),
-      unitItem('verduras-macaxeira-descascada', 'Macaxeira descascada', 'Verduras e Legumes', 'Pacote 500g', 800, 500),
-      weightItem('verduras-macaxeira', 'Macaxeira', 'Verduras e Legumes', 500, 1000, 'A cada 500g, aprox. 1 a 2 raízes médias de Macaxeira'),
-      weightItem('verduras-jilo', 'Jiló', 'Verduras e Legumes', 500, 1800, 'A cada 500g, aprox. 12 a 15 unidades de Jiló'),
-      weightItem('verduras-inhame', 'Inhame', 'Verduras e Legumes', 500, 1800, 'A cada 500g, aprox. 1 a 2 unidades de Inhame'),
-      unitItem('verduras-pimentao-amarelo', 'Pimentão amarelo', 'Verduras e Legumes', 'Unidade', 160),
-      unitItem('verduras-pimentao-vermelho', 'Pimentão vermelho', 'Verduras e Legumes', 'Unidade', 160),
-      unitItem('verduras-pimentao-verde', 'Pimentão verde', 'Verduras e Legumes', 'Unidade', 160),
+      weightItem('verduras-tomate-longa-vida', 'Tomate longa vida', 'Verduras e Legumes', 500, 1490, { min: 3, max: 4, labelPlural: 'unidades médias' }),
+      weightItem('verduras-tomate-caja', 'Tomate cajá', 'Verduras e Legumes', 500, 1490, { min: 4, max: 6, labelPlural: 'unidades médias' }),
+      unitItem('verduras-tomate-cereja-bandeja', 'Tomate cereja', 'Verduras e Legumes', 'Bandeja 300g', 990, 300, 'Bandeja de 300g com aproximadamente 20 a 30 unidades pequenas.', { min: 20, max: 30, labelPlural: 'unidades pequenas' }),
+      unitItem('verduras-tomate-cereja-pote', 'Tomate cereja pote', 'Verduras e Legumes', 'Unidade', 990, undefined, 'Pote com aproximadamente 20 a 30 unidades pequenas.', { min: 20, max: 30, labelPlural: 'unidades pequenas' }),
+      weightItem('verduras-cebola-branca', 'Cebola branca', 'Verduras e Legumes', 500, 990, { min: 3, max: 4, labelPlural: 'unidades médias' }),
+      weightItem('verduras-cebola-roxa', 'Cebola roxa', 'Verduras e Legumes', 500, 1190, { min: 3, max: 4, labelPlural: 'unidades médias' }),
+      weightItem('verduras-cebola-medicinal', 'Cebola medicinal', 'Verduras e Legumes', 500, 3290, { min: 3, max: 5, labelPlural: 'unidades' }),
+      weightItem('verduras-pepino', 'Pepino', 'Verduras e Legumes', 500, 600, { min: 1, max: 2, labelPlural: 'unidades médias' }),
+      weightItem('verduras-chuchu', 'Chuchu', 'Verduras e Legumes', 500, 800, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('verduras-cenoura', 'Cenoura', 'Verduras e Legumes', 500, 1100, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('verduras-beterraba', 'Beterraba', 'Verduras e Legumes', 500, 1100, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('verduras-batata-inglesa', 'Batata inglesa', 'Verduras e Legumes', 500, 1200, { min: 3, max: 4, labelPlural: 'unidades médias' }),
+      weightItem('verduras-jerimum', 'Jerimum', 'Verduras e Legumes', 500, 990, { min: 1, max: 2, labelPlural: 'pedaços médios' }),
+      unitItem('verduras-abobora', 'Abóbora', 'Verduras e Legumes', 'Taiada 500g', 690, 500, 'Fatia de 500g (aproximadamente 1 fatia média).'),
+      weightItem('verduras-abobrinha', 'Abobrinha', 'Verduras e Legumes', 500, 600, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      weightItem('verduras-berinjela', 'Berinjela', 'Verduras e Legumes', 500, 600, { min: 2, max: 3, labelPlural: 'unidades médias' }),
+      unitItem('verduras-maxixe', 'Maxixe', 'Verduras e Legumes', 'Pacote com 5 unidades', 300, undefined, 'Pacote fechado com 5 unidades pequenas.'),
+      unitItem('verduras-quiabo', 'Quiabo', 'Verduras e Legumes', 'Pacote com 5 unidades', 200, undefined, 'Pacote fechado com 5 unidades.'),
+      unitItem('verduras-brocolis', 'Brócolis', 'Verduras e Legumes', 'Unidade', 1000, undefined, '1 unidade inteira (aprox. 300g a 450g).'),
+      unitItem('verduras-couve-flor', 'Couve-flor', 'Verduras e Legumes', 'Unidade', 1000, undefined, '1 unidade inteira (aprox. 450g a 700g).'),
+      weightItem('verduras-vagem', 'Vagem', 'Verduras e Legumes', 500, 1800, { min: 40, max: 50, labelPlural: 'unidades (vagens)' }),
+      weightItem('verduras-gengibre', 'Gengibre', 'Verduras e Legumes', 500, 3500, { min: 2, max: 3, labelPlural: 'raízes médias' }),
+      weightItem('verduras-batata-doce', 'Batata-doce', 'Verduras e Legumes', 500, 590, { min: 1, max: 2, labelPlural: 'unidades médias' }),
+      unitItem('verduras-macaxeira-descascada', 'Macaxeira descascada', 'Verduras e Legumes', 'Pacote 500g', 800, 500, 'Pacote de 500g com aproximadamente 2 a 4 pedaços médios.', { min: 2, max: 4, labelPlural: 'pedaços médios' }),
+      weightItem('verduras-macaxeira', 'Macaxeira', 'Verduras e Legumes', 500, 1000, { min: 1, max: 2, labelPlural: 'raízes médias' }),
+      weightItem('verduras-jilo', 'Jiló', 'Verduras e Legumes', 500, 1800, { min: 12, max: 15, labelPlural: 'unidades' }),
+      weightItem('verduras-inhame', 'Inhame', 'Verduras e Legumes', 500, 1800, { min: 1, max: 2, labelPlural: 'unidades médias' }),
+      unitItem('verduras-pimentao-amarelo', 'Pimentão amarelo', 'Verduras e Legumes', 'Unidade', 160, undefined, '1 unidade inteira (aprox. 150g a 200g).'),
+      unitItem('verduras-pimentao-vermelho', 'Pimentão vermelho', 'Verduras e Legumes', 'Unidade', 160, undefined, '1 unidade inteira (aprox. 150g a 200g).'),
+      unitItem('verduras-pimentao-verde', 'Pimentão verde', 'Verduras e Legumes', 'Unidade', 160, undefined, '1 unidade inteira (aprox. 150g a 200g).'),
     ],
   },
   {
@@ -241,24 +267,24 @@ export const PRODUCT_CATEGORIES: ProductCategory[] = [
     title: 'Hortaliças',
     badge: 'Hortaliças',
     items: [
-      unitItem('hortalicas-cheiro-verde', 'Cheiro-verde', 'Hortaliças', 'Unidade', 400),
-      unitItem('hortalicas-alface-crespa', 'Alface crespa', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-alface-americana', 'Alface americana', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-alface-roxa', 'Alface roxa', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-alface-hidro-crespa', 'Alface hidropônica crespa', 'Hortaliças', 'Unidade', 700),
-      unitItem('hortalicas-alface-hidro-americana', 'Alface hidropônica americana', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-alface-hidro-roxa', 'Alface hidropônica roxa', 'Hortaliças', 'Unidade', 700),
-      unitItem('hortalicas-couve-folha', 'Couve folha', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-espinafre', 'Espinafre', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-salsinha', 'Salsinha', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-manjericao', 'Manjericão', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-rucula', 'Rúcula', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-hortela', 'Hortelã', 'Hortaliças', 'Unidade', 500),
-      unitItem('hortalicas-acelga', 'Acelga', 'Hortaliças', 'Unidade', 1000),
-      unitItem('hortalicas-repolho-verde', 'Repolho verde (1/2 unidade)', 'Hortaliças', 'Unidade', 400),
-      unitItem('hortalicas-repolho-roxo', 'Repolho roxo (1/2 unidade)', 'Hortaliças', 'Unidade', 600),
-      unitItem('hortalicas-alho-poro', 'Alho-poró', 'Hortaliças', 'Unidade', 600),
-      unitItem('hortalicas-alecrim', 'Alecrim', 'Hortaliças', 'Unidade', 600),
+      unitItem('hortalicas-cheiro-verde', 'Cheiro-verde', 'Hortaliças', 'Unidade', 400, undefined, '1 maço inteiro.'),
+      unitItem('hortalicas-alface-crespa', 'Alface crespa', 'Hortaliças', 'Unidade', 500, undefined, '1 pé inteiro (aprox. 200g a 350g).'),
+      unitItem('hortalicas-alface-americana', 'Alface americana', 'Hortaliças', 'Unidade', 500, undefined, '1 pé inteiro (aprox. 250g a 400g).'),
+      unitItem('hortalicas-alface-roxa', 'Alface roxa', 'Hortaliças', 'Unidade', 500, undefined, '1 pé inteiro (aprox. 200g a 350g).'),
+      unitItem('hortalicas-alface-hidro-crespa', 'Alface hidropônica crespa', 'Hortaliças', 'Unidade', 700, undefined, '1 pé inteiro (aprox. 200g a 350g).'),
+      unitItem('hortalicas-alface-hidro-americana', 'Alface hidropônica americana', 'Hortaliças', 'Unidade', 500, undefined, '1 pé inteiro (aprox. 250g a 400g).'),
+      unitItem('hortalicas-alface-hidro-roxa', 'Alface hidropônica roxa', 'Hortaliças', 'Unidade', 700, undefined, '1 pé inteiro (aprox. 200g a 350g).'),
+      unitItem('hortalicas-couve-folha', 'Couve folha', 'Hortaliças', 'Unidade', 500, undefined, '1 maço inteiro (aprox. 8 a 12 folhas).'),
+      unitItem('hortalicas-espinafre', 'Espinafre', 'Hortaliças', 'Unidade', 500, undefined, '1 maço inteiro (aprox. 200g a 300g).'),
+      unitItem('hortalicas-salsinha', 'Salsinha', 'Hortaliças', 'Unidade', 500, undefined, '1 maço inteiro.'),
+      unitItem('hortalicas-manjericao', 'Manjericão', 'Hortaliças', 'Unidade', 500, undefined, '1 maço inteiro.'),
+      unitItem('hortalicas-rucula', 'Rúcula', 'Hortaliças', 'Unidade', 500, undefined, '1 maço inteiro (aprox. 150g a 250g).'),
+      unitItem('hortalicas-hortela', 'Hortelã', 'Hortaliças', 'Unidade', 500, undefined, '1 maço inteiro.'),
+      unitItem('hortalicas-acelga', 'Acelga', 'Hortaliças', 'Unidade', 1000, undefined, '1 pé inteiro (aprox. 500g a 800g).'),
+      unitItem('hortalicas-repolho-verde', 'Repolho verde (1/2 unidade)', 'Hortaliças', 'Unidade', 400, undefined, '1/2 unidade inteira (aprox. 400g a 600g).'),
+      unitItem('hortalicas-repolho-roxo', 'Repolho roxo (1/2 unidade)', 'Hortaliças', 'Unidade', 600, undefined, '1/2 unidade inteira (aprox. 400g a 600g).'),
+      unitItem('hortalicas-alho-poro', 'Alho-poró', 'Hortaliças', 'Unidade', 600, undefined, '1 unidade inteira (talo).'),
+      unitItem('hortalicas-alecrim', 'Alecrim', 'Hortaliças', 'Unidade', 600, undefined, '1 maço inteiro.'),
     ],
   },
   {

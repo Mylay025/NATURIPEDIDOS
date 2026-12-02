@@ -7,6 +7,7 @@ import {
   calculateSubtotalCents,
   calculateTotalUnits,
   formatCurrencyCents,
+  formatDynamicApproxDescription,
   formatSelectedQuantityDisplay,
   generateWhatsAppMessage,
   getRemainingForFreeShippingCents,
@@ -154,6 +155,10 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                 const isWeight = isWeightBasedProduct(item.product);
                 const isBasket = isBasketProduct(item.product);
                 const itemSubtotalCents = calculateItemSubtotalCents(item);
+                const dynamicApproxNote = formatDynamicApproxDescription(
+                  item.product,
+                  item.quantity
+                );
 
                 return (
                   <div
@@ -170,6 +175,11 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                             ? `${formatSelectedQuantityDisplay(item)} · ${item.product.price}`
                             : `Medida: ${item.product.unit} · ${item.product.price}`}
                         </span>
+                        {dynamicApproxNote && (
+                          <span className="text-[11px] font-medium text-[#079447] block mt-0.5 tabular-nums">
+                            {dynamicApproxNote}
+                          </span>
+                        )}
                         {isBasket && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#079447] mt-0.5">
                             <Truck className="w-3 h-3 shrink-0" />

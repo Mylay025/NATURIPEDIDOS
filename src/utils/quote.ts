@@ -202,6 +202,50 @@ export function formatSelectedQuantityDisplay(item: QuoteItem): string {
 }
 
 /**
+ * Retorna a descrição dinâmica da quantidade aproximada de unidades para a seleção atual
+ * (ex: 500g, 1kg, 1,5kg, 2kg) ou a referência padrão do produto.
+ */
+export function formatDynamicApproxDescription(
+  product: ProductItem,
+  selectedQuantity?: number
+): string | undefined {
+  const qty = selectedQuantity && selectedQuantity > 0 ? Math.floor(selectedQuantity) : 1;
+
+  if (isWeightBasedProduct(product) && product.approxUnitEstimate) {
+    const { min, max, labelPlural, extraNote = '' } = product.approxUnitEstimate;
+    const incrementGrams = product.incrementGrams ?? 500;
+    const incrementLabel = formatWeightGrams(incrementGrams);
+    const totalGrams = qty * incrementGrams;
+    const totalLabel = formatWeightGrams(totalGrams);
+    const minTotal = min * qty;
+    const maxTotal = max * qty;
+
+    if (!selectedQuantity || qty <= 1) {
+      return `A cada ${incrementLabel}, aproximadamente ${min} a ${max} ${labelPlural}${extraNote}.`;
+    }
+
+    return `Para ${totalLabel} (${qty}× ${incrementLabel}), aproximadamente ${minTotal} a ${maxTotal} ${labelPlural}${extraNote}.`;
+  }
+
+  if (!isWeightBasedProduct(product) && product.approxUnitEstimate && selectedQuantity && qty > 1) {
+    const { min, max, labelPlural, extraNote = '' } = product.approxUnitEstimate;
+    const minTotal = min * qty;
+    const maxTotal = max * qty;
+    const unitLower = (product.unit || 'unidade').trim().toLowerCase();
+    const totalWeightText = product.weightGrams
+      ? ` (${formatWeightGrams(qty * product.weightGrams)})`
+      : '';
+
+    if (unitLower === 'unidade') {
+      return `Para ${qty} unidades${totalWeightText}, aproximadamente ${minTotal} a ${maxTotal} ${labelPlural}${extraNote}.`;
+    }
+    return `Para ${qty}× ${product.unit}${totalWeightText}, aproximadamente ${minTotal} a ${maxTotal} ${labelPlural}${extraNote}.`;
+  }
+
+  return product.approxUnitNote;
+}
+
+/**
  * Compatibilidade para assinatura antiga de toggle.
  */
 export function getDefaultOrderMode(_product: ProductItem): QuoteOrderMode {

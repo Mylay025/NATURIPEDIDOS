@@ -4,6 +4,7 @@ import { QuoteItem } from '../types/quote.ts';
 import {
   calculateItemSubtotalCents,
   formatCurrencyCents,
+  formatDynamicApproxDescription,
   formatSelectedQuantityDisplay,
   getSingleIncrementCents,
   isBasketProduct,
@@ -579,6 +580,10 @@ export const ProductsSection: React.FC<ProductsSectionProps> = ({
                       const itemSubtotalCents = selectedItem
                         ? calculateItemSubtotalCents(selectedItem)
                         : incrementCents;
+                      const dynamicApproxNote = formatDynamicApproxDescription(
+                        item,
+                        selectedItem?.quantity
+                      );
 
                       return (
                         <div
@@ -638,9 +643,9 @@ export const ProductsSection: React.FC<ProductsSectionProps> = ({
                                 </div>
                               )}
 
-                              {item.approxUnitNote && (
+                              {dynamicApproxNote && (
                                 <div className="text-[11px] font-medium text-[#079447] mt-0.5 tabular-nums">
-                                  {item.approxUnitNote}
+                                  {dynamicApproxNote}
                                 </div>
                               )}
 
@@ -701,6 +706,10 @@ export const ProductsSection: React.FC<ProductsSectionProps> = ({
                         const itemSubtotalCents = selectedItem
                           ? calculateItemSubtotalCents(selectedItem)
                           : incrementCents;
+                        const dynamicApproxNote = formatDynamicApproxDescription(
+                          item,
+                          selectedItem?.quantity
+                        );
 
                         return (
                           <tr
@@ -761,9 +770,9 @@ export const ProductsSection: React.FC<ProductsSectionProps> = ({
                                     </div>
                                   )}
 
-                                  {item.approxUnitNote && (
+                                  {dynamicApproxNote && (
                                     <div className="text-[11px] text-[#079447] font-medium mt-0.5 tabular-nums">
-                                      {item.approxUnitNote}
+                                      {dynamicApproxNote}
                                     </div>
                                   )}
 

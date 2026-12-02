@@ -7,6 +7,7 @@ import {
   calculateSubtotalCents,
   calculateTotalUnits,
   formatCurrencyCents,
+  formatDynamicApproxDescription,
   formatSelectedQuantityDisplay,
   generateWhatsAppMessage,
   getRemainingForFreeShippingCents,
@@ -170,6 +171,10 @@ export const QuoteSection: React.FC<QuoteSectionProps> = ({
                       const isBasket = isBasketProduct(item.product);
                       const itemSubtotalCents = calculateItemSubtotalCents(item);
                       const incrementCents = getSingleIncrementCents(item.product);
+                      const dynamicApproxNote = formatDynamicApproxDescription(
+                        item.product,
+                        item.quantity
+                      );
 
                       return (
                         <tr
@@ -183,6 +188,11 @@ export const QuoteSection: React.FC<QuoteSectionProps> = ({
                             {isWeight && (
                               <span className="text-xs font-medium text-[#4A685A] block mt-0.5 tabular-nums">
                                 {formatSelectedQuantityDisplay(item)}
+                              </span>
+                            )}
+                            {dynamicApproxNote && (
+                              <span className="text-[11px] font-medium text-[#079447] block mt-0.5 tabular-nums">
+                                {dynamicApproxNote}
                               </span>
                             )}
                             {isBasket && (
@@ -277,6 +287,10 @@ export const QuoteSection: React.FC<QuoteSectionProps> = ({
                   const isWeight = isWeightBasedProduct(item.product);
                   const isBasket = isBasketProduct(item.product);
                   const itemSubtotalCents = calculateItemSubtotalCents(item);
+                  const dynamicApproxNote = formatDynamicApproxDescription(
+                    item.product,
+                    item.quantity
+                  );
 
                   return (
                     <div key={item.product.id} className="p-4 space-y-3 bg-white">
@@ -290,6 +304,11 @@ export const QuoteSection: React.FC<QuoteSectionProps> = ({
                               ? `${formatSelectedQuantityDisplay(item)} · ${item.product.price}`
                               : `Medida: ${item.product.unit} · Unit: ${item.product.price}`}
                           </span>
+                          {dynamicApproxNote && (
+                            <span className="text-[11px] font-medium text-[#079447] block mt-0.5 tabular-nums">
+                              {dynamicApproxNote}
+                            </span>
+                          )}
                           {isBasket && (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#079447] mt-1">
                               <Truck className="w-3.5 h-3.5 shrink-0" />
