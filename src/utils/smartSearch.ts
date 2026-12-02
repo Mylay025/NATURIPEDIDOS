@@ -338,71 +338,86 @@ function buildIndexedTokens(text: string): IndexedToken[] {
   });
 }
 
-// Pré-indexação rápida de todo o catálogo e vocabulário canônico
-const INDEXED_CATALOG: IndexedProduct[] = [];
-const EXACT_VOCABULARY = new Set<string>();
-const SUGGESTION_CANDIDATES: { label: string; norm: string; tokens: IndexedToken[]; priority: number }[] = [];
-const SEEN_SUGGESTION_LABELS = new Set<string>();
+interface CatalogSearchIndex {
+  catalog: IndexedProduct[];
+  exactVocabulary: Set<string>;
+  suggestionCandidates: { label: string; norm: string; tokens: IndexedToken[]; priority: number }[];
+}
 
-PRODUCT_CATEGORIES.forEach((category, categoryIndex) => {
-  const catTokens = buildIndexedTokens(category.title);
-  catTokens.forEach((t) => {
-    EXACT_VOCABULARY.add(t.norm);
-    EXACT_VOCABULARY.add(t.singular);
-  });
+const INDEX_CACHE = new WeakMap<ProductCategory[], CatalogSearchIndex>();
 
-  if (!SEEN_SUGGESTION_LABELS.has(category.title)) {
-    SEEN_SUGGESTION_LABELS.add(category.title);
-    SUGGESTION_CANDIDATES.push({
-      label: category.badge,
-      norm: normalizeText(category.badge),
-      tokens: buildIndexedTokens(category.badge),
-      priority: 2,
-    });
-  }
+function buildCatalogIndex(categories: ProductCategory[]): CatalogSearchIndex {
+  const cached = INDEX_CACHE.get(categories);
+  if (cached) return cached;
 
-  category.items.forEach((product, itemIndex) => {
-    const nameTokens = buildIndexedTokens(product.name);
-    const unitTokens = buildIndexedTokens(product.unit);
-    const descTokens = product.descriptionItems
-      ? buildIndexedTokens(product.descriptionItems.join(' '))
-      : [];
+  const catalog: IndexedProduct[] = [];
+  const exactVocabulary = new Set<string>();
+  const suggestionCandidates: { label: string; norm: string; tokens: IndexedToken[]; priority: number }[] = [];
+  const seenLabels = new Set<string>();
 
-    nameTokens.forEach((t) => {
-      if (!STOPWORDS.has(t.norm)) {
-        EXACT_VOCABULARY.add(t.norm);
-        EXACT_VOCABULARY.add(t.singular);
-      }
+  categories.forEach((category, categoryIndex) => {
+    const catTokens = buildIndexedTokens(category.title);
+    catTokens.forEach((t) => {
+      exactVocabulary.add(t.norm);
+      exactVocabulary.add(t.singular);
     });
 
-    if (!SEEN_SUGGESTION_LABELS.has(product.name)) {
-      SEEN_SUGGESTION_LABELS.add(product.name);
-      SUGGESTION_CANDIDATES.push({
-        label: product.name,
-        norm: normalizeText(product.name),
-        tokens: nameTokens,
-        priority: 1,
+    if (!seenLabels.has(category.title)) {
+      seenLabels.add(category.title);
+      suggestionCandidates.push({
+        label: category.badge,
+        norm: normalizeText(category.badge),
+        tokens: buildIndexedTokens(category.badge),
+        priority: 2,
       });
     }
 
-    INDEXED_CATALOG.push({
-      product,
-      categoryId: category.id,
-      categoryIndex,
-      itemIndex,
-      rawName: normalizeKeepAccents(product.name),
-      normName: normalizeText(product.name),
-      nameTokens,
-      unitTokens,
-      descTokens,
-      categoryTokens: catTokens,
-      allDirectTokens: [...nameTokens, ...unitTokens],
+    category.items.forEach((product, itemIndex) => {
+      const nameTokens = buildIndexedTokens(product.name);
+      const unitTokens = buildIndexedTokens(product.unit);
+      const descTokens = product.descriptionItems
+        ? buildIndexedTokens(product.descriptionItems.join(' '))
+        : [];
+
+      nameTokens.forEach((t) => {
+        if (!STOPWORDS.has(t.norm)) {
+          exactVocabulary.add(t.norm);
+          exactVocabulary.add(t.singular);
+        }
+      });
+
+      if (!seenLabels.has(product.name)) {
+        seenLabels.add(product.name);
+        suggestionCandidates.push({
+          label: product.name,
+          norm: normalizeText(product.name),
+          tokens: nameTokens,
+          priority: 1,
+        });
+      }
+
+      catalog.push({
+        product,
+        categoryId: category.id,
+        categoryIndex,
+        itemIndex,
+        rawName: normalizeKeepAccents(product.name),
+        normName: normalizeText(product.name),
+        nameTokens,
+        unitTokens,
+        descTokens,
+        categoryTokens: catTokens,
+        allDirectTokens: [...nameTokens, ...unitTokens],
+      });
     });
   });
-});
 
-// Também inclui chaves de sinônimos e categorias no vocabulário conhecido
-Object.keys(CATEGORY_KEYWORDS).forEach((k) => EXACT_VOCABULARY.add(k));
+  Object.keys(CATEGORY_KEYWORDS).forEach((k) => exactVocabulary.add(k));
+
+  const built: CatalogSearchIndex = { catalog, exactVocabulary, suggestionCandidates };
+  INDEX_CACHE.set(categories, built);
+  return built;
+}
 
 interface TokenMatchResult {
   score: number;
@@ -417,13 +432,14 @@ function matchSingleTokenAgainstList(
   qPhonetic: string,
   tokens: IndexedToken[],
   weightMultiplier: number,
-  allowFuzzy: boolean
+  allowFuzzy: boolean,
+  exactVocabulary: Set<string>
 ): TokenMatchResult | null {
   let bestScore = 0;
   let usedFuzzy = false;
   let matchedCanonical: string | undefined;
 
-  const isExactKnownWord = EXACT_VOCABULARY.has(qNorm) || EXACT_VOCABULARY.has(qSingular);
+  const isExactKnownWord = exactVocabulary.has(qNorm) || exactVocabulary.has(qSingular);
 
   for (const t of tokens) {
     if (!t.norm) continue;
@@ -514,7 +530,8 @@ function matchProduct(
   entry: IndexedProduct,
   rawQuery: string,
   normQuery: string,
-  queryTokens: { raw: string; norm: string; singular: string; phonetic: string }[]
+  queryTokens: { raw: string; norm: string; singular: string; phonetic: string }[],
+  exactVocabulary: Set<string>
 ): { score: number; usedFuzzy: boolean; matchedTerms: string[] } | null {
   let totalScore = 0;
   let usedFuzzy = false;
@@ -529,7 +546,7 @@ function matchProduct(
     const queryLastToken = queryTokens[queryTokens.length - 1];
     const queryLastIsExact =
       queryLastToken &&
-      (EXACT_VOCABULARY.has(queryLastToken.norm) || EXACT_VOCABULARY.has(queryLastToken.singular));
+      (exactVocabulary.has(queryLastToken.norm) || exactVocabulary.has(queryLastToken.singular));
     if (!queryLastIsExact || entry.normName.startsWith(normQuery + ' ') || entry.normName === normQuery) {
       totalScore += 220;
     }
@@ -551,7 +568,8 @@ function matchProduct(
       qt.phonetic,
       entry.nameTokens,
       1.0,
-      true
+      true,
+      exactVocabulary
     );
     if (nameMatch) {
       bestTokenMatch = nameMatch;
@@ -566,7 +584,8 @@ function matchProduct(
         qt.phonetic,
         entry.unitTokens,
         0.65,
-        false
+        false,
+        exactVocabulary
       );
       if (unitMatch && (!bestTokenMatch || unitMatch.score > bestTokenMatch.score)) {
         bestTokenMatch = unitMatch;
@@ -616,7 +635,8 @@ function matchProduct(
         qt.phonetic,
         entry.descTokens,
         0.35,
-        false
+        false,
+        exactVocabulary
       );
       if (descMatch) {
         bestTokenMatch = descMatch;
@@ -647,14 +667,15 @@ function matchProduct(
 
 function findSuggestionsForQuery(
   normQuery: string,
-  queryTokens: { raw: string; norm: string; singular: string; phonetic: string }[]
+  queryTokens: { raw: string; norm: string; singular: string; phonetic: string }[],
+  suggestionCandidates: CatalogSearchIndex['suggestionCandidates']
 ): SearchSuggestion[] {
   const meaningful = queryTokens.filter((t) => !STOPWORDS.has(t.norm));
   if (meaningful.length === 0) return [];
 
   const scored: { label: string; score: number }[] = [];
 
-  for (const cand of SUGGESTION_CANDIDATES) {
+  for (const cand of suggestionCandidates) {
     let score = 0;
     for (const qt of meaningful) {
       for (const ct of cand.tokens) {
@@ -707,7 +728,8 @@ function findSuggestionsForQuery(
  */
 export function searchCatalog(
   rawQueryInput: string,
-  selectedCategoryId: string = 'all'
+  selectedCategoryId: string = 'all',
+  categoriesInput: ProductCategory[] = PRODUCT_CATEGORIES
 ): SmartSearchResult {
   const rawQuery = normalizeKeepAccents(rawQueryInput);
   const normQuery = normalizeText(rawQueryInput);
@@ -715,8 +737,8 @@ export function searchCatalog(
   if (!normQuery) {
     const baseCategories =
       selectedCategoryId === 'all'
-        ? PRODUCT_CATEGORIES
-        : PRODUCT_CATEGORIES.filter((c) => c.id === selectedCategoryId);
+        ? categoriesInput
+        : categoriesInput.filter((c) => c.id === selectedCategoryId);
 
     const totalMatches = baseCategories.reduce((acc, c) => acc + c.items.length, 0);
     return {
@@ -728,13 +750,14 @@ export function searchCatalog(
     };
   }
 
+  const index = buildCatalogIndex(categoriesInput);
   const queryTokens = buildIndexedTokens(rawQueryInput);
   const categoryBuckets = new Map<
     string,
     { category: ProductCategory; categoryIndex: number; scoredItems: { item: ProductItem; score: number; itemIndex: number }[] }
   >();
 
-  PRODUCT_CATEGORIES.forEach((cat, categoryIndex) => {
+  categoriesInput.forEach((cat, categoryIndex) => {
     if (selectedCategoryId === 'all' || cat.id === selectedCategoryId) {
       categoryBuckets.set(cat.id, { category: cat, categoryIndex, scoredItems: [] });
     }
@@ -743,11 +766,11 @@ export function searchCatalog(
   let anyFuzzy = false;
   const fuzzyTokenSuggestions = new Map<string, number>();
 
-  for (const entry of INDEXED_CATALOG) {
+  for (const entry of index.catalog) {
     const bucket = categoryBuckets.get(entry.categoryId);
     if (!bucket) continue;
 
-    const match = matchProduct(entry, rawQuery, normQuery, queryTokens);
+    const match = matchProduct(entry, rawQuery, normQuery, queryTokens, index.exactVocabulary);
     if (!match) continue;
 
     if (match.usedFuzzy) {
@@ -783,8 +806,8 @@ export function searchCatalog(
     })
     .sort((a, b) => {
       if (b.topScore !== a.topScore) return b.topScore - a.topScore;
-      const idxA = PRODUCT_CATEGORIES.findIndex((c) => c.id === a.category.id);
-      const idxB = PRODUCT_CATEGORIES.findIndex((c) => c.id === b.category.id);
+      const idxA = categoriesInput.findIndex((c) => c.id === a.category.id);
+      const idxB = categoriesInput.findIndex((c) => c.id === b.category.id);
       return idxA - idxB;
     });
 
@@ -803,7 +826,10 @@ export function searchCatalog(
     }
   }
 
-  const suggestions = totalMatches === 0 ? findSuggestionsForQuery(normQuery, queryTokens) : [];
+  const suggestions =
+    totalMatches === 0
+      ? findSuggestionsForQuery(normQuery, queryTokens, index.suggestionCandidates)
+      : [];
 
   return {
     categories,

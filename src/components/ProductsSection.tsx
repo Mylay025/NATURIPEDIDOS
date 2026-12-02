@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { PRODUCT_CATEGORIES, ProductItem } from '../data/products.ts';
+import { PRODUCT_CATEGORIES, ProductCategory, ProductItem } from '../data/products.ts';
 import { QuoteItem } from '../types/quote.ts';
 import {
   calculateItemSubtotalCents,
@@ -14,6 +14,7 @@ import { Search, Check, Info, Plus, Minus, Truck, X, ArrowUp } from 'lucide-reac
 import { searchCatalog } from '../utils/smartSearch.ts';
 
 interface ProductsSectionProps {
+  categories?: ProductCategory[];
   quoteItems: QuoteItem[];
   onToggleProduct: (product: ProductItem) => void;
   onUpdateQuantity: (productId: string, newQuantity: number) => void;
@@ -21,6 +22,7 @@ interface ProductsSectionProps {
 }
 
 export const ProductsSection: React.FC<ProductsSectionProps> = ({
+  categories = PRODUCT_CATEGORIES,
   quoteItems,
   onToggleProduct,
   onUpdateQuantity,
@@ -56,10 +58,15 @@ export const ProductsSection: React.FC<ProductsSectionProps> = ({
     return map;
   }, [quoteItems]);
 
+  const effectiveSelectedCategory =
+    selectedCategory === 'all' || categories.some((c) => c.id === selectedCategory)
+      ? selectedCategory
+      : 'all';
+
   const searchResult = useMemo(() => {
-    const effectiveCategory = searchQuery.trim() ? 'all' : selectedCategory;
-    return searchCatalog(searchQuery, effectiveCategory);
-  }, [searchQuery, selectedCategory]);
+    const effectiveCategory = searchQuery.trim() ? 'all' : effectiveSelectedCategory;
+    return searchCatalog(searchQuery, effectiveCategory, categories);
+  }, [searchQuery, effectiveSelectedCategory, categories]);
 
   const filteredCategories = searchResult.categories;
 
@@ -189,7 +196,7 @@ export const ProductsSection: React.FC<ProductsSectionProps> = ({
         clearRefocusTimers();
         setIsRefocusingSelection(true);
 
-        const targetCatId = PRODUCT_CATEGORIES.find((cat) =>
+        const targetCatId = categories.find((cat) =>
           cat.items.some((item) => item.id === targetId)
         )?.id;
         if (selectedCategory !== 'all' && targetCatId && targetCatId !== selectedCategory) {
@@ -436,20 +443,20 @@ export const ProductsSection: React.FC<ProductsSectionProps> = ({
               type="button"
               onClick={() => setSelectedCategory('all')}
               className={`px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
-                selectedCategory === 'all'
+                effectiveSelectedCategory === 'all'
                   ? 'bg-[#003D27] text-white shadow-xs'
                   : 'bg-[#F5F7F5] text-[#284739] hover:bg-[#E4EFE8] hover:text-[#003D27]'
               }`}
             >
               Todos
             </button>
-            {PRODUCT_CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <button
                 type="button"
                 key={cat.id}
                 onClick={() => setSelectedCategory(cat.id)}
                 className={`px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
-                  selectedCategory === cat.id
+                  effectiveSelectedCategory === cat.id
                     ? 'bg-[#079447] text-white shadow-xs'
                     : 'bg-[#F5F7F5] text-[#284739] hover:bg-[#E4EFE8] hover:text-[#003D27]'
                 }`}
@@ -639,7 +646,7 @@ export const ProductsSection: React.FC<ProductsSectionProps> = ({
 
                               {isWeight && (
                                 <div className="text-[11px] font-medium text-[#4A685A] mt-0.5 tabular-nums">
-                                  Seleção de {item.unit}: {formatCurrencyCents(incrementCents)}
+                                  A partir de {item.unit} Uma Seleção ({formatCurrencyCents(incrementCents)})
                                 </div>
                               )}
 
@@ -766,7 +773,7 @@ export const ProductsSection: React.FC<ProductsSectionProps> = ({
 
                                   {isWeight && (
                                     <div className="text-xs text-[#4A685A] font-medium mt-0.5 tabular-nums">
-                                      1 seleção = {item.unit} ({formatCurrencyCents(incrementCents)})
+                                      A partir de {item.unit} Uma Seleção ({formatCurrencyCents(incrementCents)})
                                     </div>
                                   )}
 

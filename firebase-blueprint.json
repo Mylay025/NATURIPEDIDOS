@@ -1,0 +1,95 @@
+{
+  "entities": {
+    "CatalogOverrides": {
+      "title": "CatalogOverrides",
+      "description": "Documento único que armazena exclusivamente as alterações administrativas de preço e disponibilidade sobre o catálogo original do código-fonte.",
+      "type": "object",
+      "properties": {
+        "overrides": {
+          "type": "object",
+          "description": "Mapa indexado pelo ID do produto original contendo apenas priceCents (centavos inteiros) e/ou active (booleano)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data e hora do servidor da última modificação administrativa."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do administrador autenticado que gravou as alterações."
+        }
+      },
+      "required": ["overrides", "updatedAt", "updatedBy"]
+    },
+    "AdminAccessConfig": {
+      "title": "AdminAccessConfig",
+      "description": "Configuração de credencial do operador administrativo com hash criptográfico PBKDF2-SHA256 e controle de troca obrigatória no primeiro acesso.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Nome de usuário administrativo fixo (Natury)."
+        },
+        "passwordHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$",
+          "description": "Hash hexadecimal PBKDF2-SHA256 da senha administrativa."
+        },
+        "salt": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]+$",
+          "description": "Salt hexadecimal aleatório de 16 bytes."
+        },
+        "iterations": {
+          "type": "integer",
+          "description": "Contagem de iterações do PBKDF2-SHA256 (entre 100000 e 500000)."
+        },
+        "mustChangePassword": {
+          "type": "boolean",
+          "description": "Exige definição de nova senha no próximo login quando verdadeiro."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data e hora do servidor da última atualização da credencial."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do administrador autenticado responsável pela atualização."
+        }
+      },
+      "required": [
+        "username",
+        "passwordHash",
+        "salt",
+        "iterations",
+        "mustChangePassword",
+        "updatedAt",
+        "updatedBy"
+      ]
+    }
+  },
+  "firestore": {
+    "/catalog_overrides/{docId}": {
+      "schema": "#/entities/CatalogOverrides",
+      "description": "Documento único 'main' com alterações administrativas de preço e status (ativo/inativo) dos produtos."
+    },
+    "/admin_access/{docId}": {
+      "schema": "#/entities/AdminAccessConfig",
+      "description": "Documento único 'config' com o hash da senha do painel administrativo (acesso restrito ao administrador verificado)."
+    }
+  }
+}

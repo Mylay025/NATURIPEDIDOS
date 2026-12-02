@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Header } from './components/Header.tsx';
 import { Hero } from './components/Hero.tsx';
 import { ProductsSection } from './components/ProductsSection.tsx';
@@ -7,17 +7,35 @@ import { QuoteDrawer } from './components/QuoteDrawer.tsx';
 import { CustomerFormModal } from './components/CustomerFormModal.tsx';
 import { FloatingQuoteBar } from './components/FloatingQuoteBar.tsx';
 import { WhatsAppConfigModal } from './components/WhatsAppConfigModal.tsx';
+import { AdminPanelModal } from './components/AdminPanelModal.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Footer } from './components/Footer.tsx';
-import { PRODUCT_BY_ID, ProductItem } from './data/products.ts';
+import { PRODUCT_BY_ID, PRODUCT_CATEGORIES, ProductItem } from './data/products.ts';
 import { QuoteItem } from './types/quote.ts';
+import {
+  applyCatalogOverrides,
+  CatalogOverridesMap,
+  fetchCatalogOverrides,
+} from './utils/catalogOverrides.ts';
 import { CheckCircle2, X } from 'lucide-react';
 
-export default function App() {
+function AppContent() {
   const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(
+    () => typeof window !== 'undefined' && window.location.hash === '#admin'
+  );
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [cartAnimationKey, setCartAnimationKey] = useState(0);
   const [showFinalizedNotice, setShowFinalizedNotice] = useState(false);
+
+  const [catalogOverrides, setCatalogOverrides] = useState<CatalogOverridesMap>({});
+  const [firebaseStatusOk, setFirebaseStatusOk] = useState(true);
+
+  const effectiveCatalog = useMemo(
+    () => applyCatalogOverrides(PRODUCT_CATEGORIES, catalogOverrides),
+    [catalogOverrides]
+  );
 
   const [quoteItems, setQuoteItems] = useState<QuoteItem[]>(() => {
     try {
@@ -38,6 +56,57 @@ export default function App() {
       return [];
     }
   });
+
+  // Single Firestore read on startup (`catalog_overrides/main`) with silent fallback to source catalog
+  useEffect(() => {
+    let active = true;
+    void fetchCatalogOverrides().then((res) => {
+      if (!active) return;
+      setFirebaseStatusOk(res.fromFirebase);
+      if (res.fromFirebase && Object.keys(res.overrides).length > 0) {
+        setCatalogOverrides(res.overrides);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Support #admin hash navigation
+  useEffect(() => {
+    const handleHashChange = () => {
+      if (window.location.hash === '#admin') {
+        setAdminModalOpen(true);
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  // Keep quote items synchronized with effective prices and remove inactivated items
+  useEffect(() => {
+    setQuoteItems((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const next: QuoteItem[] = [];
+
+      for (const item of prev) {
+        const updatedProduct = effectiveCatalog.productById.get(item.product.id);
+        if (!updatedProduct) {
+          changed = true;
+          continue;
+        }
+        if (updatedProduct.priceCents !== item.product.priceCents || updatedProduct.price !== item.product.price) {
+          changed = true;
+          next.push({ ...item, product: updatedProduct });
+        } else {
+          next.push(item);
+        }
+      }
+
+      return changed ? next : prev;
+    });
+  }, [effectiveCatalog]);
 
   useEffect(() => {
     try {
@@ -94,6 +163,13 @@ export default function App() {
     setShowFinalizedNotice(true);
   };
 
+  const handleCloseAdmin = () => {
+    setAdminModalOpen(false);
+    if (typeof window !== 'undefined' && window.location.hash === '#admin') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
+
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F5F7F5] text-[#0F291E] flex flex-col selection:bg-[#079447] selection:text-white">
       <Header
@@ -107,6 +183,7 @@ export default function App() {
         <Hero onOpenWhatsAppConfig={() => setConfigModalOpen(true)} />
 
         <ProductsSection
+          categories={effectiveCatalog.categories}
           quoteItems={quoteItems}
           onToggleProduct={handleToggleProduct}
           onUpdateQuantity={handleUpdateQuantity}
@@ -122,7 +199,7 @@ export default function App() {
         />
       </main>
 
-      <Footer />
+      <Footer onOpenAdmin={() => setAdminModalOpen(true)} />
 
       <FloatingQuoteBar
         quoteItems={quoteItems}
@@ -153,6 +230,17 @@ export default function App() {
         onClose={() => setConfigModalOpen(false)}
       />
 
+      <AdminPanelModal
+        isOpen={adminModalOpen}
+        onClose={handleCloseAdmin}
+        activeOverrides={catalogOverrides}
+        onOverridesSaved={(saved) => {
+          setCatalogOverrides(saved);
+          setFirebaseStatusOk(true);
+        }}
+        firebaseStatusOk={firebaseStatusOk}
+      />
+
       {showFinalizedNotice && (
         <div
           role="status"
@@ -174,5 +262,13 @@ export default function App() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AppContent />
+    </ErrorBoundary>
   );
 }

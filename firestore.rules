@@ -1,0 +1,133 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global reusable helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'mmacedo2025@gmail.com';
+    }
+
+    // CatalogOverrides validation helper (single-doc sparse overrides)
+    function isValidCatalogOverrides(data) {
+      return data.keys().hasAll(['overrides', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['overrides', 'updatedAt', 'updatedBy'])
+        && data.overrides is map
+        && data.overrides.size() <= 500
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && data.updatedBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.updatedBy == request.auth.uid;
+    }
+
+    // AdminAccessConfig validation helper (salted PBKDF2-SHA256 digest only)
+    function isValidAdminAccessConfig(data) {
+      return data.keys().hasAll([
+          'username',
+          'passwordHash',
+          'salt',
+          'iterations',
+          'mustChangePassword',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'username',
+          'passwordHash',
+          'salt',
+          'iterations',
+          'mustChangePassword',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.username is string
+        && data.username == 'Natury'
+        && data.username.size() >= 3
+        && data.username.size() <= 32
+        && data.username.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.passwordHash is string
+        && data.passwordHash.size() == 64
+        && data.passwordHash.matches('^[a-f0-9]+$')
+        && data.salt is string
+        && data.salt.size() == 32
+        && data.salt.matches('^[a-f0-9]+$')
+        && data.iterations is int
+        && data.iterations >= 100000
+        && data.iterations <= 500000
+        && data.mustChangePassword is bool
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && data.updatedBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.updatedBy == request.auth.uid;
+    }
+
+    // Storefront reads ONLY the single 'main' document (no PII, no list queries)
+    match /catalog_overrides/{docId} {
+      allow get: if isValidId(docId) && docId == 'main';
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && docId == 'main'
+        && isValidCatalogOverrides(incoming());
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && docId == 'main'
+        && isValidCatalogOverrides(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['overrides', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
+    // Admin access credentials config (strictly restricted to verified admin)
+    match /admin_access/{docId} {
+      allow get: if isAdmin() && isValidId(docId) && docId == 'config';
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && docId == 'config'
+        && isValidAdminAccessConfig(incoming());
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && docId == 'config'
+        && isValidAdminAccessConfig(incoming())
+        && incoming().username == existing().username
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'passwordHash',
+          'salt',
+          'iterations',
+          'mustChangePassword',
+          'updatedAt',
+          'updatedBy'
+        ]);
+      allow delete: if false;
+    }
+  }
+}
