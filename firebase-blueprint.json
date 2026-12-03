@@ -26,7 +26,7 @@
     },
     "AdminAccessConfig": {
       "title": "AdminAccessConfig",
-      "description": "Configuração de credencial do operador administrativo com hash criptográfico PBKDF2-SHA256 e controle de troca obrigatória no primeiro acesso.",
+      "description": "Configuração da senha do operador administrativo Naturi com hash criptográfico PBKDF2-SHA256.",
       "type": "object",
       "properties": {
         "username": {
@@ -34,7 +34,7 @@
           "minLength": 3,
           "maxLength": 32,
           "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Nome de usuário administrativo fixo (Natury)."
+          "description": "Nome de usuário administrativo fixo (Naturi)."
         },
         "passwordHash": {
           "type": "string",
@@ -56,7 +56,7 @@
         },
         "mustChangePassword": {
           "type": "boolean",
-          "description": "Exige definição de nova senha no próximo login quando verdadeiro."
+          "description": "Indica se é obrigatória a troca de senha no próximo login."
         },
         "updatedAt": {
           "type": "string",
@@ -89,7 +89,7 @@
     },
     "/admin_access/{docId}": {
       "schema": "#/entities/AdminAccessConfig",
-      "description": "Documento único 'config' com o hash da senha do painel administrativo (acesso restrito ao administrador verificado)."
+      "description": "Documento único 'config' com o hash da senha do operador Naturi (acesso restrito ao administrador Google verificado)."
     }
   }
 }

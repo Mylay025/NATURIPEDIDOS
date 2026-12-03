@@ -1,5 +1,11 @@
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase.ts';
+import {
+  auth,
+  db,
+  firebaseInitError,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase.ts';
 import { PRODUCT_BY_ID, PRODUCT_CATEGORIES, ProductCategory, ProductItem } from '../data/products.ts';
 
 export const CATALOG_OVERRIDES_COLLECTION = 'catalog_overrides';
@@ -89,6 +95,14 @@ export function sanitizeOverridesMap(
 export async function fetchCatalogOverrides(
   timeoutMs: number = 4500
 ): Promise<FetchOverridesResult> {
+  if (!db) {
+    return {
+      overrides: {},
+      fromFirebase: false,
+      errorMessage: firebaseInitError ?? 'Configuração do Firebase ausente.',
+    };
+  }
+
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
@@ -195,6 +209,12 @@ export function applyCatalogOverrides(
 export async function saveCatalogOverrides(
   draftOverrides: CatalogOverridesMap
 ): Promise<CatalogOverridesMap> {
+  if (!db || !auth) {
+    throw new Error(
+      firebaseInitError ?? 'Configuração do Firebase ausente ou falha na inicialização.'
+    );
+  }
+
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
     throw new Error('Administrador não autenticado no Firebase.');

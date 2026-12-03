@@ -13,7 +13,14 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { auth, FIRESTORE_DATABASE_ID, FIREBASE_PROJECT_ID, googleProvider } from '../firebase.ts';
+import {
+  auth,
+  FIRESTORE_DATABASE_ID,
+  firebaseInitError,
+  FIREBASE_PROJECT_ID,
+  googleProvider,
+  isFirebaseConfigured,
+} from '../firebase.ts';
 import { PRODUCT_BY_ID, PRODUCT_CATEGORIES, ProductItem } from '../data/products.ts';
 import { searchCatalog } from '../utils/smartSearch.ts';
 import {
@@ -47,7 +54,6 @@ type AdminGateStage =
   | 'wrong_google_account'
   | 'first_run_setup'
   | 'operator_login'
-  | 'force_password_change'
   | 'unlocked';
 
 function centsToInputValue(cents: number): string {
@@ -70,16 +76,83 @@ function parseInputToCents(raw: string): number | null {
   return Math.round(num * 100);
 }
 
+export function extractFirebaseErrorCode(err: unknown): string {
+  if (err && typeof err === 'object' && 'code' in err && typeof (err as { code: unknown }).code === 'string') {
+    return (err as { code: string }).code;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i) ?? msg.match(/(auth\/[a-z0-9-]+)/i);
+  return match ? match[1].toLowerCase() : '';
+}
+
+export function mapAuthErrorToPortuguese(
+  err: unknown,
+  currentHostname: string = typeof window !== 'undefined' ? window.location.hostname : ''
+): { message: string } {
+  const code = extractFirebaseErrorCode(err);
+  const rawMessage = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
+
+  if (code === 'auth/popup-closed-by-user') {
+    return { message: 'A janela de login Google foi fechada antes da conclusão.' };
+  }
+
+  if (code === 'auth/popup-blocked') {
+    return {
+      message: 'O navegador bloqueou a janela do login Google. Libere os pop-ups para este site e tente novamente.',
+    };
+  }
+
+  if (code === 'auth/unauthorized-domain') {
+    const hostLabel = currentHostname || 'este domínio';
+    return {
+      message: `Domínio não autorizado no Firebase Authentication (${hostLabel}). Adicione este domínio em Firebase Console > Authentication > Settings > Authorized domains.`,
+    };
+  }
+
+  if (code === 'auth/network-request-failed' || rawMessage.includes('network') || rawMessage.includes('offline')) {
+    return {
+      message: 'Falha de conexão com os servidores do Firebase. Verifique sua internet e tente novamente.',
+    };
+  }
+
+  if (
+    code === 'auth/invalid-api-key' ||
+    code === 'auth/app-not-authorized' ||
+    code === 'auth/configuration-not-found' ||
+    rawMessage.includes('api-key-not-valid') ||
+    rawMessage.includes('referer')
+  ) {
+    return {
+      message:
+        'Configuração do Firebase ausente ou chave bloqueada para este domínio publicado. Verifique as configurações no projeto Firebase/Vercel.',
+    };
+  }
+
+  if (code === 'auth/user-disabled') {
+    return { message: 'Esta conta administrativa foi desativada no Firebase Authentication.' };
+  }
+
+  return {
+    message: 'Não foi possível concluir a autenticação com o Google neste momento. Tente novamente.',
+  };
+}
+
 function formatFirestoreFriendlyError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes("Free daily read units per project")) {
-    return `Limite diário gratuito de leituras do Firestore atingido. O catálogo padrão continua funcionando normalmente. Você pode acompanhar ou ajustar o plano em: https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/firestore/databases/${FIRESTORE_DATABASE_ID}/data?openUpgradeDialog=true`;
+  if (msg.includes('Free daily read units per project')) {
+    return `Limite diário gratuito de leituras do Firestore atingido. O catálogo padrão continua funcionando normalmente. Acompanhe em: https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/firestore/databases/${FIRESTORE_DATABASE_ID}/data?openUpgradeDialog=true`;
   }
   if (msg.toLowerCase().includes('quota exceeded')) {
     return 'Cota gratuita diária do Firestore excedida. A cota é redefinida no dia seguinte; enquanto isso o catálogo original segue ativo.';
   }
-  if (msg.toLowerCase().includes('missing or insufficient permissions') || msg.toLowerCase().includes('permission-denied')) {
-    return 'Permissão negada pelo Firestore. Verifique se você entrou com a conta Google autorizada do administrador.';
+  if (
+    msg.toLowerCase().includes('missing or insufficient permissions') ||
+    msg.toLowerCase().includes('permission-denied')
+  ) {
+    return 'Permissão negada pelo Firestore. Confirme o login com a conta Google autorizada.';
+  }
+  if (msg.toLowerCase().includes('configuração do firebase ausente')) {
+    return msg;
   }
   return 'Não foi possível comunicar com o Firebase neste momento. Tente novamente em instantes.';
 }
@@ -91,7 +164,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onOverridesSaved,
   firebaseStatusOk,
 }) => {
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth?.currentUser ?? null);
   const [adminConfig, setAdminConfig] = useState<AdminAccessConfigDoc | null>(null);
   const [stage, setStage] = useState<AdminGateStage>('checking');
   const [authBusy, setAuthBusy] = useState(false);
@@ -104,7 +177,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [setupConfirm, setSetupConfirm] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
-  const [verifiedInitialPassword, setVerifiedInitialPassword] = useState('');
   const [showPasswords, setShowPasswords] = useState(false);
 
   // Catalog editing state
@@ -114,17 +186,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [onlyModified, setOnlyModified] = useState(false);
   const [savingCatalog, setSavingCatalog] = useState(false);
-  const [catalogMessage, setCatalogMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [catalogMessage, setCatalogMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [showChangePasswordBox, setShowChangePasswordBox] = useState(false);
 
   useEffect(() => {
+    if (!auth) return;
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
     });
     return () => unsub();
   }, []);
 
-  // Load admin config whenever modal opens or Firebase user changes
   useEffect(() => {
     if (!isOpen) return;
 
@@ -132,6 +207,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setAuthError(null);
 
     const evaluateAccess = async () => {
+      if (!isFirebaseConfigured || !auth) {
+        setStage('needs_google_auth');
+        setAuthError(
+          firebaseInitError ??
+            'Configuração do Firebase ausente. Verifique as variáveis de ambiente.'
+        );
+        return;
+      }
+
       if (!firebaseUser) {
         setStage('needs_google_auth');
         setAdminConfig(null);
@@ -148,7 +232,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         return;
       }
 
-      // Already unlocked in this open session
       if (stage === 'unlocked' && adminConfig) return;
 
       setStage('checking');
@@ -170,7 +253,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     };
   }, [isOpen, firebaseUser]);
 
-  // Sync draft overrides from activeOverrides whenever unlocked or modal opens
+  // Sync draft overrides from activeOverrides whenever modal opens
   useEffect(() => {
     if (!isOpen) return;
     const sanitized = sanitizeOverridesMap(activeOverrides, PRODUCT_BY_ID);
@@ -187,29 +270,33 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
+    if (!isFirebaseConfigured || !auth) {
+      setAuthError(
+        firebaseInitError ??
+          'Configuração do Firebase ausente. Verifique as variáveis de ambiente.'
+      );
+      return;
+    }
+
     setAuthBusy(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('popup-closed-by-user')) {
-        setAuthError('O login com Google foi cancelado antes de concluir.');
-      } else {
-        setAuthError('Não foi possível autenticar com o Google. Verifique se pop-ups estão liberados.');
-      }
+      setAuthError(mapAuthErrorToPortuguese(err).message);
     } finally {
       setAuthBusy(false);
     }
   };
 
   const handleSwitchGoogleAccount = async () => {
+    if (!auth) return;
     setAuthError(null);
     setAuthBusy(true);
     try {
       await signOut(auth);
       await signInWithPopup(auth, googleProvider);
-    } catch {
-      setAuthError('Erro ao trocar de conta Google.');
+    } catch (err) {
+      setAuthError(mapAuthErrorToPortuguese(err).message);
     } finally {
       setAuthBusy(false);
     }
@@ -219,8 +306,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     e.preventDefault();
     setAuthError(null);
 
-    if (setupPassword.trim().length < 8) {
-      setAuthError('A senha administrativa deve ter pelo menos 8 caracteres.');
+    if (setupPassword.trim().length < 6) {
+      setAuthError('A senha administrativa deve ter pelo menos 6 caracteres.');
       return;
     }
     if (setupPassword !== setupConfirm) {
@@ -242,13 +329,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const handleSkipPasswordSetup = () => {
+    setAuthError(null);
+    setSetupPassword('');
+    setSetupConfirm('');
+    setStage('unlocked');
+  };
+
   const handleOperatorLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
 
     if (!adminConfig) return;
-    if (loginUsername.trim() !== ADMIN_USERNAME) {
-      setAuthError('Usuário administrativo inválido.');
+    if (loginUsername.trim().toLowerCase() !== ADMIN_USERNAME.toLowerCase()) {
+      setAuthError('Usuário administrativo incorreto.');
       return;
     }
 
@@ -256,36 +350,25 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       const valid = await verifyAdminPassword(loginPassword, adminConfig);
       if (!valid) {
-        setAuthError('Usuário ou senha incorretos.');
+        setAuthError('Senha incorreta.');
         return;
       }
-
-      if (adminConfig.mustChangePassword) {
-        setVerifiedInitialPassword(loginPassword);
-        setLoginPassword('');
-        setStage('force_password_change');
-      } else {
-        setLoginPassword('');
-        setStage('unlocked');
-      }
+      setLoginPassword('');
+      setStage('unlocked');
     } catch {
-      setAuthError('Erro ao verificar credenciais.');
+      setAuthError('Erro ao verificar a senha.');
     } finally {
       setAuthBusy(false);
     }
   };
 
-  const handlePasswordChangeSubmit = async (e: React.FormEvent, isMandatory: boolean) => {
+  const handlePasswordChangeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
     setCatalogMessage(null);
 
-    if (newPassword.trim().length < 8) {
-      setAuthError('A nova senha deve ter pelo menos 8 caracteres.');
-      return;
-    }
-    if (isMandatory && newPassword === verifiedInitialPassword) {
-      setAuthError('A nova senha precisa ser diferente da senha inicial.');
+    if (newPassword.trim().length < 6) {
+      setAuthError('A nova senha deve ter pelo menos 6 caracteres.');
       return;
     }
     if (newPassword !== newPasswordConfirm) {
@@ -295,17 +378,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
     setAuthBusy(true);
     try {
-      const updated = await updateAdminPassword(newPassword);
+      const updated = adminConfig
+        ? await updateAdminPassword(newPassword)
+        : await initializeAdminAccessConfig(newPassword, false);
       setAdminConfig(updated);
       setNewPassword('');
       setNewPasswordConfirm('');
-      setVerifiedInitialPassword('');
       setShowChangePasswordBox(false);
-      if (isMandatory) {
-        setStage('unlocked');
-      } else {
-        setCatalogMessage({ type: 'success', text: 'Senha administrativa atualizada com sucesso.' });
-      }
+      setCatalogMessage({
+        type: 'success',
+        text: 'Senha do usuário Naturi salva com sucesso.',
+      });
     } catch (err) {
       setAuthError(formatFirestoreFriendlyError(err));
     } finally {
@@ -319,10 +402,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setNewPasswordConfirm('');
     setShowChangePasswordBox(false);
     setStage('needs_google_auth');
-    try {
-      await signOut(auth);
-    } catch {
-      // ignore
+    if (auth) {
+      try {
+        await signOut(auth);
+      } catch {
+        // ignore
+      }
     }
     onClose();
   };
@@ -430,7 +515,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const handleSaveChanges = async () => {
     setCatalogMessage(null);
 
-    // Validate all inputs currently being edited before saving
     for (const item of PRODUCT_BY_ID.values()) {
       const raw = priceInputs[item.id];
       if (raw !== undefined && parseInputToCents(raw) === null) {
@@ -514,7 +598,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {!firebaseStatusOk && (
+          {!isFirebaseConfigured && (
+            <div className="mb-4 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs sm:text-sm">
+              {firebaseInitError ??
+                'Configuração do Firebase ausente. O catálogo segue funcionando normalmente no modo offline.'}
+            </div>
+          )}
+
+          {isFirebaseConfigured && !firebaseStatusOk && (
             <div className="mb-4 px-4 py-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs sm:text-sm">
               O catálogo público está operando no modo de contingência local. Para salvar alterações administrativas, é necessário estar online e autenticado.
             </div>
@@ -535,18 +626,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 Acesso Restrito ao Administrador
               </h3>
               <p className="text-sm text-[#355346]">
-                Primeiro, confirme sua identidade com a conta Google autorizada da loja para liberar o acesso às alterações do catálogo.
+                Entre com a conta Google autorizada da loja para liberar imediatamente as alterações de preços e disponibilidade.
               </p>
 
               {authError && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 text-left">
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 text-left leading-relaxed">
                   {authError}
                 </div>
               )}
 
               <button
                 type="button"
-                disabled={authBusy}
+                disabled={authBusy || !isFirebaseConfigured}
                 onClick={handleGoogleSignIn}
                 className="w-full py-3 px-4 rounded-xl bg-[#079447] hover:bg-[#20B65B] disabled:opacity-60 text-white text-sm font-bold transition-colors"
               >
@@ -561,7 +652,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 Conta Google não autorizada
               </h3>
               <p className="text-sm text-[#355346]">
-                A conta conectada (<strong className="text-[#0F291E]">{firebaseUser?.email}</strong>) não tem permissão para editar o catálogo. Entre com a conta principal do proprietário.
+                A conta conectada (<strong className="text-[#0F291E]">{firebaseUser?.email}</strong>) não tem permissão para editar o catálogo. Entre com a conta principal autorizada.
               </p>
               <button
                 type="button"
@@ -582,11 +673,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <div className="flex items-center gap-2.5 text-[#003D27]">
                 <KeyRound className="w-5 h-5 text-[#F28C28]" />
                 <h3 className="text-lg font-heading font-bold">
-                  Primeiro Acesso — Definir Senha
+                  Primeiro Acesso — Senha Opcional do Operador
                 </h3>
               </div>
               <p className="text-xs sm:text-sm text-[#355346]">
-                Por segurança, nenhuma senha padrão fica gravada no código-fonte. Defina a senha definitiva do operador <strong>Natury</strong> para ativar o painel.
+                Sua conta Google autorizada já foi validada. Se quiser uma senha adicional para o usuário <strong>Naturi</strong> neste painel, cadastre-a abaixo — ou entre direto agora.
               </p>
 
               <div>
@@ -603,7 +694,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-[#284739] mb-1">
-                  Nova senha (mínimo 8 caracteres)
+                  Nova senha (mínimo 6 caracteres)
                 </label>
                 <div className="relative">
                   <input
@@ -611,10 +702,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     value={setupPassword}
                     onChange={(e) => setSetupPassword(e.target.value)}
                     required
-                    minLength={8}
+                    minLength={6}
                     autoComplete="new-password"
                     className="w-full pl-3.5 pr-10 py-2.5 bg-[#F5F7F5] border border-[#CBDAD1] focus:border-[#079447] focus:bg-white rounded-xl text-sm outline-none"
-                    placeholder="Crie sua senha administrativa"
+                    placeholder="Crie sua senha para o operador Naturi"
                   />
                   <button
                     type="button"
@@ -629,14 +720,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-[#284739] mb-1">
-                  Confirmar nova senha
+                  Confirmar senha
                 </label>
                 <input
                   type={showPasswords ? 'text' : 'password'}
                   value={setupConfirm}
                   onChange={(e) => setSetupConfirm(e.target.value)}
                   required
-                  minLength={8}
+                  minLength={6}
                   autoComplete="new-password"
                   className="w-full px-3.5 py-2.5 bg-[#F5F7F5] border border-[#CBDAD1] focus:border-[#079447] focus:bg-white rounded-xl text-sm outline-none"
                   placeholder="Repita a senha"
@@ -649,13 +740,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="w-full py-3 px-4 rounded-xl bg-[#079447] hover:bg-[#20B65B] disabled:opacity-60 text-white text-sm font-bold transition-colors"
-              >
-                {authBusy ? 'Salvando configuração...' : 'Salvar senha e acessar painel'}
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full py-3 px-4 rounded-xl bg-[#079447] hover:bg-[#20B65B] disabled:opacity-60 text-white text-sm font-bold transition-colors"
+                >
+                  {authBusy ? 'Salvando...' : 'Salvar senha e entrar'}
+                </button>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleSkipPasswordSetup}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#F5F7F5] hover:bg-[#E4EFE8] border border-[#CBDAD1] text-[#003D27] text-xs font-bold transition-colors"
+                >
+                  Entrar direto apenas com Google (sem senha adicional)
+                </button>
+              </div>
             </form>
           )}
 
@@ -667,11 +768,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <div className="flex items-center gap-2.5 text-[#003D27]">
                 <Lock className="w-5 h-5 text-[#079447]" />
                 <h3 className="text-lg font-heading font-bold">
-                  Login do Operador
+                  Confirmar Operador
                 </h3>
               </div>
               <p className="text-xs sm:text-sm text-[#355346]">
-                Conta Google verificada ({firebaseUser?.email}). Informe o usuário e a senha administrativa para liberar a edição de preços e disponibilidade.
+                Conta Google verificada ({firebaseUser?.email}). Confirme o usuário <strong>Naturi</strong> e a senha cadastrada para abrir a edição do catálogo.
               </p>
 
               <div>
@@ -700,7 +801,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     required
                     autoComplete="current-password"
                     className="w-full pl-3.5 pr-10 py-2.5 bg-[#F5F7F5] border border-[#CBDAD1] focus:border-[#079447] focus:bg-white rounded-xl text-sm outline-none"
-                    placeholder="Digite sua senha"
+                    placeholder="Digite a senha cadastrada"
                   />
                   <button
                     type="button"
@@ -725,67 +826,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 className="w-full py-3 px-4 rounded-xl bg-[#079447] hover:bg-[#20B65B] disabled:opacity-60 text-white text-sm font-bold transition-colors"
               >
                 {authBusy ? 'Verificando...' : 'Entrar no painel'}
-              </button>
-            </form>
-          )}
-
-          {stage === 'force_password_change' && (
-            <form
-              onSubmit={(e) => handlePasswordChangeSubmit(e, true)}
-              className="max-w-md mx-auto bg-white border border-amber-300 rounded-2xl p-6 shadow-xs space-y-4"
-            >
-              <div className="flex items-center gap-2.5 text-[#003D27]">
-                <KeyRound className="w-5 h-5 text-[#F28C28]" />
-                <h3 className="text-lg font-heading font-bold">
-                  Alteração Obrigatória de Senha
-                </h3>
-              </div>
-              <p className="text-xs sm:text-sm text-[#355346]">
-                Este acesso exige a definição de uma nova senha pessoal antes de continuar.
-              </p>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#284739] mb-1">
-                  Nova senha (mínimo 8 caracteres)
-                </label>
-                <input
-                  type={showPasswords ? 'text' : 'password'}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  className="w-full px-3.5 py-2.5 bg-[#F5F7F5] border border-[#CBDAD1] focus:border-[#079447] focus:bg-white rounded-xl text-sm outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#284739] mb-1">
-                  Confirmar nova senha
-                </label>
-                <input
-                  type={showPasswords ? 'text' : 'password'}
-                  value={newPasswordConfirm}
-                  onChange={(e) => setNewPasswordConfirm(e.target.value)}
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  className="w-full px-3.5 py-2.5 bg-[#F5F7F5] border border-[#CBDAD1] focus:border-[#079447] focus:bg-white rounded-xl text-sm outline-none"
-                />
-              </div>
-
-              {authError && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
-                  {authError}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="w-full py-3 px-4 rounded-xl bg-[#079447] hover:bg-[#20B65B] disabled:opacity-60 text-white text-sm font-bold transition-colors"
-              >
-                {authBusy ? 'Atualizando senha...' : 'Atualizar senha e entrar'}
               </button>
             </form>
           )}
@@ -852,7 +892,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#F5F7F5] text-[#284739] border border-[#CBDAD1] hover:bg-[#E4EFE8] inline-flex items-center gap-1.5"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
-                      Alterar senha
+                      {adminConfig ? 'Alterar senha Naturi' : 'Definir senha Naturi'}
                     </button>
                   </div>
 
@@ -877,7 +917,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
                 {showChangePasswordBox && (
                   <form
-                    onSubmit={(e) => handlePasswordChangeSubmit(e, false)}
+                    onSubmit={handlePasswordChangeSubmit}
                     className="mt-3 pt-3 border-t border-[#E6EDE8] grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end"
                   >
                     <div>
@@ -888,7 +928,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         type={showPasswords ? 'text' : 'password'}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        minLength={8}
+                        minLength={6}
                         required
                         className="w-full px-3 py-2 bg-[#F5F7F5] border border-[#CBDAD1] rounded-lg text-xs outline-none"
                       />
@@ -901,7 +941,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         type={showPasswords ? 'text' : 'password'}
                         value={newPasswordConfirm}
                         onChange={(e) => setNewPasswordConfirm(e.target.value)}
-                        minLength={8}
+                        minLength={6}
                         required
                         className="w-full px-3 py-2 bg-[#F5F7F5] border border-[#CBDAD1] rounded-lg text-xs outline-none"
                       />
@@ -911,7 +951,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       disabled={authBusy}
                       className="px-4 py-2 rounded-lg bg-[#003D27] hover:bg-[#079447] text-white text-xs font-bold"
                     >
-                      {authBusy ? 'Atualizando...' : 'Confirmar nova senha'}
+                      {authBusy ? 'Salvando...' : 'Confirmar senha'}
                     </button>
                     {authError && (
                       <p className="sm:col-span-3 text-xs text-red-700 font-medium">{authError}</p>

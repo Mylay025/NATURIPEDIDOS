@@ -1,7 +1,13 @@
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase.ts';
+import {
+  auth,
+  db,
+  firebaseInitError,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase.ts';
 
-export const ADMIN_USERNAME = 'Natury';
+export const ADMIN_USERNAME = 'Naturi';
 export const ADMIN_OWNER_EMAIL = 'mmacedo2025@gmail.com';
 export const ADMIN_ACCESS_COLLECTION = 'admin_access';
 export const ADMIN_ACCESS_DOC_ID = 'config';
@@ -95,7 +101,7 @@ export async function verifyAdminPassword(
 }
 
 export function isVerifiedOwnerSession(): boolean {
-  const user = auth.currentUser;
+  const user = auth?.currentUser ?? null;
   return Boolean(
     user &&
       user.emailVerified === true &&
@@ -104,6 +110,9 @@ export function isVerifiedOwnerSession(): boolean {
 }
 
 export async function fetchAdminAccessConfig(): Promise<AdminAccessConfigDoc | null> {
+  if (!db) {
+    throw new Error(firebaseInitError ?? 'Configuração do Firebase ausente.');
+  }
   const ref = doc(db, ADMIN_ACCESS_COLLECTION, ADMIN_ACCESS_DOC_ID);
   try {
     const snap = await getDoc(ref);
@@ -136,9 +145,12 @@ export async function initializeAdminAccessConfig(
   password: string,
   mustChangePassword: boolean = false
 ): Promise<AdminAccessConfigDoc> {
+  if (!db || !auth) {
+    throw new Error(firebaseInitError ?? 'Configuração do Firebase ausente.');
+  }
   const user = auth.currentUser;
   if (!user || !isVerifiedOwnerSession()) {
-    throw new Error('Sessão do administrador Google não autenticada ou não autorizada.');
+    throw new Error('Sessão Google do administrador não autenticada ou não autorizada.');
   }
 
   const salt = generateSaltHex();
@@ -169,9 +181,12 @@ export async function initializeAdminAccessConfig(
 }
 
 export async function updateAdminPassword(newPassword: string): Promise<AdminAccessConfigDoc> {
+  if (!db || !auth) {
+    throw new Error(firebaseInitError ?? 'Configuração do Firebase ausente.');
+  }
   const user = auth.currentUser;
   if (!user || !isVerifiedOwnerSession()) {
-    throw new Error('Sessão do administrador Google não autenticada ou não autorizada.');
+    throw new Error('Sessão Google do administrador não autenticada ou não autorizada.');
   }
 
   const salt = generateSaltHex();

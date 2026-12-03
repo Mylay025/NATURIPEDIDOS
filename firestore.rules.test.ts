@@ -19,7 +19,7 @@ interface RuleSimInput {
 }
 
 const ADMIN_EMAIL = 'mmacedo2025@gmail.com';
-const SERVER_TIME = '2026-12-02T23:30:00Z';
+const SERVER_TIME = '2026-12-03T00:35:00Z';
 
 function isValidId(id: string): boolean {
   return typeof id === 'string' && id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(id);
@@ -97,7 +97,7 @@ function isValidAdminAccessConfig(
   const { username, passwordHash, salt, iterations, mustChangePassword, updatedAt, updatedBy } = data;
   if (
     typeof username !== 'string' ||
-    username !== 'Natury' ||
+    username !== 'Naturi' ||
     username.length < 3 ||
     username.length > 32 ||
     !/^[a-zA-Z0-9_-]+$/.test(username)
@@ -207,133 +207,40 @@ const unverifiedSpoofAuth: AuthContext = {
 };
 
 const validOverridePayload = {
-  overrides: { 'frutas-tomate': { priceCents: 1690 }, 'frutas-abacate': { active: false } },
+  overrides: { 'verduras-tomate': { priceCents: 1690 }, 'frutas-abacate': { active: false } },
   updatedAt: SERVER_TIME,
   updatedBy: adminAuth.uid,
 };
 
 const validAdminConfigPayload = {
-  username: 'Natury',
+  username: 'Naturi',
   passwordHash: 'a'.repeat(64),
   salt: 'b'.repeat(32),
   iterations: 210000,
-  mustChangePassword: true,
+  mustChangePassword: false,
   updatedAt: SERVER_TIME,
   updatedBy: adminAuth.uid,
 };
 
-// Dirty Dozen Tests -> ALL must return PERMISSION_DENIED
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: null, incoming: validOverridePayload }),
-  'PERMISSION_DENIED',
-  '1. Unauthenticated write must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: attackerAuth, incoming: { ...validOverridePayload, updatedBy: attackerAuth.uid } }),
-  'PERMISSION_DENIED',
-  '2. Non-admin write must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: unverifiedSpoofAuth, incoming: { ...validOverridePayload, updatedBy: unverifiedSpoofAuth.uid } }),
-  'PERMISSION_DENIED',
-  '3. Unverified email spoof must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'other_doc', op: 'create', auth: adminAuth, incoming: validOverridePayload }),
-  'PERMISSION_DENIED',
-  '4. Arbitrary doc ID must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: adminAuth, incoming: { ...validOverridePayload, isAdmin: true } }),
-  'PERMISSION_DENIED',
-  '5. Ghost/shadow field must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: adminAuth, incoming: { ...validOverridePayload, updatedAt: '1999-01-01T00:00:00Z' } }),
-  'PERMISSION_DENIED',
-  '6. Client-spoofed timestamp must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: adminAuth, incoming: { ...validOverridePayload, updatedBy: 'spoof-uid' } }),
-  'PERMISSION_DENIED',
-  '7. UID spoofing on updatedBy must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'list', auth: adminAuth }),
-  'PERMISSION_DENIED',
-  '8a. Blanket list on catalog_overrides must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'admin_access', docId: 'config', op: 'list', auth: adminAuth }),
-  'PERMISSION_DENIED',
-  '8b. Blanket list on admin_access must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'admin_access', docId: 'config', op: 'get', auth: attackerAuth }),
-  'PERMISSION_DENIED',
-  '9. Non-admin read of admin_access/config must fail'
-);
-assert.equal(
-  evaluateRules({
-    collection: 'admin_access',
-    docId: 'config',
-    op: 'update',
-    auth: adminAuth,
-    existing: validAdminConfigPayload,
-    incoming: { ...validAdminConfigPayload, username: 'Hacker' },
-  }),
-  'PERMISSION_DENIED',
-  '10. Immutable username mutation must fail'
-);
-assert.equal(
-  evaluateRules({
-    collection: 'admin_access',
-    docId: 'config',
-    op: 'create',
-    auth: adminAuth,
-    incoming: { ...validAdminConfigPayload, passwordHash: 'plaintext', iterations: 10 },
-  }),
-  'PERMISSION_DENIED',
-  '11. Weak hash / iterations payload must fail'
-);
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'delete', auth: adminAuth }),
-  'PERMISSION_DENIED',
-  '12. Delete must fail'
-);
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: null, incoming: validOverridePayload }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: attackerAuth, incoming: { ...validOverridePayload, updatedBy: attackerAuth.uid } }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: unverifiedSpoofAuth, incoming: { ...validOverridePayload, updatedBy: unverifiedSpoofAuth.uid } }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'other_doc', op: 'create', auth: adminAuth, incoming: validOverridePayload }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: adminAuth, incoming: { ...validOverridePayload, isAdmin: true } }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: adminAuth, incoming: { ...validOverridePayload, updatedAt: '1999-01-01T00:00:00Z' } }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: adminAuth, incoming: { ...validOverridePayload, updatedBy: 'spoof-uid' } }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'list', auth: adminAuth }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'admin_access', docId: 'config', op: 'list', auth: adminAuth }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'admin_access', docId: 'config', op: 'get', auth: attackerAuth }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'admin_access', docId: 'config', op: 'update', auth: adminAuth, existing: validAdminConfigPayload, incoming: { ...validAdminConfigPayload, username: 'Hacker' } }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'admin_access', docId: 'config', op: 'create', auth: adminAuth, incoming: { ...validAdminConfigPayload, passwordHash: 'plaintext', iterations: 10 } }), 'PERMISSION_DENIED');
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'delete', auth: adminAuth }), 'PERMISSION_DENIED');
 
-// Valid Positive Cases -> MUST ALLOW
 assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'get', auth: null }), 'ALLOW');
-assert.equal(
-  evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: adminAuth, incoming: validOverridePayload }),
-  'ALLOW'
-);
-assert.equal(
-  evaluateRules({
-    collection: 'catalog_overrides',
-    docId: 'main',
-    op: 'update',
-    auth: adminAuth,
-    existing: validOverridePayload,
-    incoming: { ...validOverridePayload, overrides: { 'frutas-tomate': { priceCents: 1800 } } },
-  }),
-  'ALLOW'
-);
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'create', auth: adminAuth, incoming: validOverridePayload }), 'ALLOW');
+assert.equal(evaluateRules({ collection: 'catalog_overrides', docId: 'main', op: 'update', auth: adminAuth, existing: validOverridePayload, incoming: { ...validOverridePayload, overrides: { 'verduras-tomate': { priceCents: 1800 } } } }), 'ALLOW');
 assert.equal(evaluateRules({ collection: 'admin_access', docId: 'config', op: 'get', auth: adminAuth }), 'ALLOW');
-assert.equal(
-  evaluateRules({ collection: 'admin_access', docId: 'config', op: 'create', auth: adminAuth, incoming: validAdminConfigPayload }),
-  'ALLOW'
-);
-assert.equal(
-  evaluateRules({
-    collection: 'admin_access',
-    docId: 'config',
-    op: 'update',
-    auth: adminAuth,
-    existing: validAdminConfigPayload,
-    incoming: { ...validAdminConfigPayload, mustChangePassword: false },
-  }),
-  'ALLOW'
-);
+assert.equal(evaluateRules({ collection: 'admin_access', docId: 'config', op: 'create', auth: adminAuth, incoming: validAdminConfigPayload }), 'ALLOW');
+assert.equal(evaluateRules({ collection: 'admin_access', docId: 'config', op: 'update', auth: adminAuth, existing: validAdminConfigPayload, incoming: { ...validAdminConfigPayload, passwordHash: 'c'.repeat(64) } }), 'ALLOW');
 
 console.log('ALL DIRTY DOZEN & POSITIVE RULE ASSERTIONS PASSED (19/19).');

@@ -67,7 +67,7 @@ service cloud.firestore {
           'updatedBy'
         ])
         && data.username is string
-        && data.username == 'Natury'
+        && data.username == 'Naturi'
         && data.username.size() >= 3
         && data.username.size() <= 32
         && data.username.matches('^[a-zA-Z0-9_\\-]+$')
@@ -106,7 +106,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Admin access credentials config (strictly restricted to verified admin)
+    // Admin operator password hash config (strictly restricted to verified Google admin)
     match /admin_access/{docId} {
       allow get: if isAdmin() && isValidId(docId) && docId == 'config';
       allow list: if false;
